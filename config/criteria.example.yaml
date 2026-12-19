@@ -1,0 +1,32 @@
+# Example only. Replace fields with criteria confirmed to exist in the game.
+# Distinguish hard constraints (must pass) from soft objectives (optimise).
+
+level:
+  identifier: "unknown"
+  game_version: "unknown"
+
+hard_constraints:
+  # Examples; enable only when supported by the level/game.
+  complete_primary_objective: true
+  avoid_collisions: null
+  maximum_budget: null
+  required_deliveries: []
+
+optimisation:
+  # Candidate objectives; use only those measurable in the game.
+  priorities:
+    - objective: "completion"
+      weight: 1.0
+    # - objective: "minimise_cost"
+    #   weight: 0.5
+    # - objective: "minimise_actions"
+    #   weight: 0.2
+
+execution:
+  verify_after_each_action: true
+  pause_on_low_confidence: true
+  max_retries_per_action: 2
+
+perception:
+  minimum_confidence: 0.85
+  save_debug_frames: true

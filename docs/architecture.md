@@ -142,7 +142,8 @@ Interface (`perception/__init__.py`):
   in it are calibration data for a 1440 x 1080 client area.
 - `GridModel`: `homography` (3 x 3, grid (u, v, 1) to image pixels), `region` (convex hull of the matched
   crossings, image px) and `region_uv`, `confidence` (`points`, `inlier_ratio`, `rms_px`, `lines_u`, `lines_v`,
-  `line_contrast`, `coverage`, `axis_angle_error_deg`), `method`, `grid_frame`, `alignment`, and `provenance`
+  `line_contrast`, `coverage`, `axis_angle_error_deg`, `neighbour_coverage`, `step_ratio`), `method`,
+  `grid_frame`, `alignment`, and `provenance`
   (input paths and content hashes, the config, the solver version). The content hash is the capture sidecar's
   (`sha256:` over size and RGB bytes), so a model can be matched to its `tvw-recon` frame.
 - `GridNotFound`: `reason` (`camera-moved`, `not-same-view`, `size-mismatch`, `no-line-families`,
@@ -153,8 +154,14 @@ Pipeline (`grid.py`): dark-ridge filter (Hessian of a Gaussian) → the two stro
 family's strength smoothed along its direction, their geometric mean peaking at crossings → crossing candidates
 → the step along each family from pairwise distances → breadth-first lattice growth from a seed with four
 neighbours → RANSAC homography → rounds of predict, match and refit → a parity check that doubles a step
-estimated at half the spacing → acceptance on points, lines per family, inlier ratio, RMS, coverage, axis
-angle and line contrast. OpenCV calls are confined to `filters.py` (and drawing to `overlay.py`); the geometry
+estimated at half the spacing → acceptance on points, lines per family, inlier ratio, RMS, neighbour
+coverage, axis angle, line contrast and step ratio. Neighbour coverage (matched over the predicted points
+whose 8 lattice neighbours are at least half matched) replaced hull coverage as the half-step guard in EXP-006:
+hull coverage also counts crossings hidden by buildings, hills, clouds and locked ground, and fell to 0.49–0.58
+on correct wide-zoom lattices. A half-step lattice scores 0 on neighbour coverage. The step ratio (longer over
+shorter lattice step, at most 1.25) refuses a basis that mixes the line families, such as (u + v, v). It has the
+same crossings, so no coverage test sees it. Hull coverage is still reported (`min_coverage` defaults to 0).
+OpenCV calls are confined to `filters.py` (and drawing to `overlay.py`); the geometry
 in `lattice.py` is pure numpy. Each run logs `grid_detect_start`, `grid_pair_alignment`, and `grid_found` or
 `grid_not_found` events.
 
@@ -175,7 +182,8 @@ found, 2 when not found, 1 on bad input.
 `perception/calibration.py` gives one board coordinate frame per session, so a cell keeps its (u, v) when the
 camera pans or zooms. Evidence:
 [EXP-004](../experiments/experiment-log.md#-exp-004--board-calibration-across-camera-moves) and
-[EXP-005](../experiments/experiment-log.md#-exp-005--calibration-end-to-end-pan-zoom-ladder-and-terrain).
+[EXP-005](../experiments/experiment-log.md#-exp-005--calibration-end-to-end-pan-zoom-ladder-and-terrain) and
+[EXP-006](../experiments/experiment-log.md#-exp-006--calibration-on-build-mode-frames-pan-loop-zoom-ladder-and-terrain).
 Every frame given to calibration must show the build-mode grid lines: a frame without them is refused with
 `grid-not-found`, never placed from the scenery alone.
 
@@ -206,6 +214,9 @@ Every frame given to calibration must show the build-mode grid lines: a frame wi
   `offset` (lattice − board), `board_to_screen(u, v)`, `screen_to_board(x, y)`, `board_cell_at(x, y)`,
   `board_cell_polygon(u, v)` and the registration evidence. `CalibrationFailed.reason` is `grid-not-found`,
   `axes-ambiguous`, `registration-failed` (with every attempt), `anchor-unavailable` or `duplicate-frame-id`.
+  `retry_failed(images)` tries the `registration-failed` frames again, pass after pass, until a pass places
+  none. Anchors are unchanged, so each newly placed frame opens the next, and a frame can be reached through
+  frames added after it. A frame that is placed loses its failure record; logs `calibration_retry_pass`.
 - `save(path)` / `load(path)` write and read the calibration profile (JSON, `kind: tvw-board-calibration`,
   schema 1): both configs, the reference, each frame's path, content hash, `board_to_screen`, lattice
   homography, offset and evidence, and the failures. After `load`, `add_frame` re-reads the anchor frames from
@@ -222,7 +233,8 @@ other OpenCV calls. Events: `registration_found`, `registration_failed`, `calibr
 `calibration_failed`.
 
 `tvw-detect calibrate <frames...> [--reference F] [--config grid.json] [--calibration-config cal.json]
-[--out DIR]` processes the reference first (default: the first frame listed), writes `calibration.json` and a
+[--no-retry] [--out DIR]` processes the reference first (default: the first frame listed), then the others in
+order, then runs `retry_failed` unless `--no-retry`. It writes `calibration.json` and a
 `<stem>.board-overlay.png` per placed frame into `--out`, prints a summary as JSON, and exits 0 when all frames
 were placed, 2 when some were not (listed on stderr; an explicit reference that fails stops the run), 1 on bad
 input, 64 on a usage error.
@@ -231,16 +243,24 @@ What is verified, and what is not:
 
 - Verified on grid frames (EXP-004): frames at one camera position, and one real pan-and-zoom (pair 17, offset
   (6, 2) from four pairs, consistent under composition and with a landmark read by eye).
+- Verified on grid frames (EXP-006): a zoom ladder of 16 steps, from a 55 px to a 15.6 px cell. Every adjacent
+  pair registers, direct jumps reach 1.7–2.4x, and all 78 non-adjacent offsets equal the chain's. Pans combined
+  with zooms also register (a middle-zoom pan frame against nine ladder steps, consistent with the chain; the
+  wide pan's first frame against the widest step). So does a pan loop's return frame against its start (offset
+  (3, 0), residual 0.057 cells). Board labels sit on the same ground across all of these (overlay crops).
+  Detection holds at the widest zoom.
 - Verified without grid lines, screen motion only (EXP-005): adjacent zoom steps register over most of the
-  zoom range, a direct zoom jump of about 2x registers at the middle and wide zooms (about 1.3–1.65x at the
-  closest registrable ones), and the two closest steps match nothing on plain ground. Same-zoom pan steps of
-  about 410–700 px registered with 36–67% of the search area in common; two pan steps were refused, at 28% and
-  at about 44% (cause unknown). At the widest
-  zoom, build mode draws the grid and `detect_grid` finds it, with little margin (coverage 0.601 against 0.6,
-  RMS 1.105 px against 1.2; the step is about 15.7 px).
-- Not verified: integer registration across a same-zoom pan, a zoom ladder or terrain on grid frames (the
-  EXP-005 pan, ladder and pan-over frames have no grid lines), chained offsets around a closed loop, and a
-  sub-cell nudge. Matches concentrate on buildings and industry badges; water and plain ground give few.
+  zoom range, and same-zoom pan steps of about 410–700 px registered with 36–67% of the search area in common.
+- Refused, as designed (EXP-006): same-zoom pan steps of 500–800 px whose matches sit on buildings. The
+  features move 1–2% further than the ground (parallax; inference), which puts the median offset error at
+  0.16–0.33 cells, over the 0.15 limit. Their votes composed correctly wherever a check existed, but the error
+  grows with the step. Also refused: pairs matched on town nameplates and resource badges across a zoom (they
+  shrink less than the ground: `axes-disagree`), and zooming in from a much wider anchor (registration is not
+  symmetric: 5 → 13 passes, 13 → 5 does not).
+- Not verified: chained offsets around a closed same-zoom loop (long steps refused, and four loop frames
+  refused by detection), a sub-cell nudge (not captured), and detection at the closest zoom steps (pitch about
+  67–180 px: the step estimate fails) and over locked ground (a padlock icon tiled over the grid), hills or
+  clouds. At the widest zoom, views with hills fit with RMS 1.05–1.11 px against 1.2: little margin.
 - Camera rotation: the user reports the game has none (pan by right-drag or the arrow keys, zoom with the
   wheel). `canonicalise` and the `axes-disagree` check still refuse a rotated lattice, as a safety check.
 

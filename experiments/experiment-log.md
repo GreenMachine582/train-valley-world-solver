@@ -723,3 +723,271 @@ once at about 44%, cause unknown); adjacent zoom
   3. Pans over water, hills and dense buildings in build mode, overlapping by about half a screen.
   4. Optional: the same view in and out of build mode at a close zoom, to test whether the per-cell tint gives
      the lattice without build mode.
+
+---
+
+## 🪜 EXP-006 — Calibration on build-mode frames: pan loop, zoom ladder and terrain
+
+- **Status:** Done, with gaps. **All 38 frames show the build-mode grid lines by eye; `detect_grid` finds 29 of
+  them with the code changed here (22 before).** The zoom ladder calibrates from step 5 to step 20, and its
+  offsets agree along every path tried. The pan loop's return frame registers straight back to the start. The
+  pan loop does not close through chained offsets: long pan steps are refused on parallax, and four loop frames
+  are refused by detection. There is no sub-cell nudge in the set. Two changes: a neighbour-coverage
+  acceptance test (with a step-ratio check), and a retry pass in calibration.
+- **Date:** 2026-12-20. Frames captured 06:59:58–07:01:54 UTC (17:59–18:01 local, UTC+11) with `tvw-recon
+  hotkey`. Analysis offline: no input was sent to the game and nothing was captured.
+- **Game version:** Steam build 16681853 (sidecars). In-game version unknown.
+- **Level / scenario:** the night-time level of EXP-003 to EXP-005, by its landmarks ("HOLLYWOOD", "San
+  Fernando"; inference). The 06:15 session (EXP-005) used the same labels (`pan-00N`, `zoom_ladder-0NN`), so
+  frames here are picked by timestamp (`20261220T065958` or later), never by label.
+- **Environment:** 1440 x 1080 client area, Windows 11 Pro 10.0.26300, 100% scaling (sidecars). Python 3.12.16,
+  numpy 2.5.5, OpenCV 5.1.0 (opencv-python-headless), solver 0.1.0, default `GridDetectionConfig` and
+  `CalibrationConfig` (with the changes below).
+- **Question / hypothesis:** EXP-005's questions again, on frames with grid lines. (1) Does calibration place a
+  same-zoom pan, close the loop back to the start, and register a sub-cell nudge and a step of more than half a
+  screen? (2) Along a zoom ladder: which steps show a grid, at what pitch, which steps register, and what is the
+  widest direct jump? (3) Does detection hold at the widest zoom (EXP-005: coverage 0.601 against 0.6, RMS
+  1.105 px against 1.2)? (4) Over hills, water and dense buildings: inliers, residuals, refusals?
+- **Setup:** 38 frames in the git-ignored `experiments/recon/2026-12-20/`, each with a sidecar. The labels say
+  what the user intended, all in build mode: `pan-001..004` (06:59:58–07:00:04), `zoom_ladder-001..020`
+  (07:00:18–07:00:42, closest to widest), and `pan-mid-001..014` (07:01:23–07:01:54, a middle-zoom pan loop back
+  to the start, with a sub-cell nudge and a step over half a screen; 11 s pass between `pan-mid-006` and
+  `-007`). There are no `pan_over` frames; terrain is in `pan-mid`. Camera controls, **user-reported**: no
+  rotation; pan by right-drag or the arrow keys; zoom with the scroll wheel. Eight frames are committed in
+  [evidence/exp-006](evidence/exp-006/index.md).
+- **Procedure:**
+  1. Triage: 2x crops of every frame for the thin lines with dark crossing marks (EXP-003), and `detect_grid`
+     on every frame.
+  2. Code unchanged: `tvw-detect calibrate` on each sequence, and the module API (`detect_grid`,
+     `canonicalise`, `register`, `screen_motion`) on every pair within each sequence: 91 pan-mid, 6 pan and 190
+     ladder pairs, plus pairs across sequences. Per pair, the closed-form similarity fit of EXP-005 for the scale
+     and the centre move.
+  3. Diagnostics, scratch only: where the inliers lie and how their lattice offsets spread; the detector's own
+     refused fits (pitch, matched points); the coverage of a correct lattice against the same points indexed as
+     a half-step lattice.
+  4. Changed acceptance and calibration (below), and ran `detect_grid` on all 106 recon frames (EXP-002, EXP-005
+     and this session) before and after. Then `tvw-detect calibrate` on each sequence and on all 38 frames in
+     capture order.
+  5. Board overlays (labels every 5 cells, from the calibration profile) cropped around one board point per
+     panel, each crop covering the same number of cells.
+- **Observed result:**
+
+  **Triage: grid lines in all 38 frames.** By eye every frame shows the lines with crossing marks, including the
+  closest ladder steps (lines and long "x" marks around large cells) and the dark-blue areas, where the lines
+  are faint under a tiled padlock icon. With the code as it was, `detect_grid` found 22: ladder steps 5–16 and
+  ten pan-mid frames. It refused 16: 8 on hull coverage (0.48–0.58) at the widest zoom, 4 at the closest ladder
+  steps, and 4 over terrain. After the change it finds 29.
+
+  **Per frame** (code after the changes; "session" is `tvw-detect calibrate` on all 38 frames in capture order,
+  reference `pan-001`, with the retry; "next" is `screen_motion` to the next frame of the sequence, with the
+  centre move from the similarity fit; pitch is the mean cell step at the frame centre from the frame's own
+  lattice):
+
+  | Frame | `detect_grid` | Pitch (px) | Session calibration | Next: screen motion (matches / inliers, move px) |
+  |---|---|---|---|---|
+  | pan-001 | found: 2449 pts, nbr cov 0.89 (hull 0.55), RMS 1.11; **refused before** (hull coverage) | 15.6 | placed, reference | passes (284 / 131, (−627, +9)) |
+  | pan-002 | found: 2373 pts, nbr cov 0.85 (hull 0.54), RMS 1.11; **refused before** | 15.7 | registration-failed (too-few-supporting) | passes (1029 / 555, (+30, +339)) |
+  | pan-003 | found: 2193 pts, nbr cov 0.87 (hull 0.56), RMS 1.05; **refused before** | 15.7 | registration-failed (axes-disagree) | passes (389 / 150, (−226, −538)) |
+  | pan-004 | refused: step ratio 1.54 > 1.25 (before: hull coverage 0.48) | — | grid-not-found | — |
+  | zoom_ladder-001 | refused: points 8 < 100 | (about 180, by eye) | grid-not-found | refused: too-few-inliers (208 / 70) |
+  | zoom_ladder-002 | refused: points 4 < 100 | (124, estimate) | grid-not-found | passes (688 / 185, (−1, 0)) |
+  | zoom_ladder-003 | refused: lattice growth reached 6 points | (86, estimate) | grid-not-found | passes (1106 / 869, (+1, −4)) |
+  | zoom_ladder-004 | refused: points 24 < 100 | (67, estimate) | grid-not-found | passes (1605 / 1358, (0, −2)) |
+  | zoom_ladder-005 | found: 354 pts, nbr cov 0.98 (hull 0.93), RMS 0.20 | 55.1 | placed (−33, −23) via pan-mid-002 | passes (1634 / 1338, (0, −1)) |
+  | zoom_ladder-006 | found: 495 pts, nbr cov 0.97 (hull 0.90), RMS 0.23 | 46.8 | placed (−31, −20) via 005 | passes (1617 / 1372, (0, 0)) |
+  | zoom_ladder-007 | found: 623 pts, nbr cov 0.98 (hull 0.93), RMS 0.24 | 40.7 | placed (−28, −18) via 006 | passes (1609 / 1426, (0, 0)) |
+  | zoom_ladder-008 | found: 779 pts, nbr cov 0.97 (hull 0.88), RMS 0.27 | 36.0 | placed (−25, −16) via 007 | passes (1520 / 1369, (+1, −1)) |
+  | zoom_ladder-009 | found: 910 pts, nbr cov 0.97 (hull 0.86), RMS 0.25 | 32.3 | placed (−23, −14) via 008 | passes (1562 / 1397, (+1, −1)) |
+  | zoom_ladder-010 | found: 1088 pts, nbr cov 0.96 (hull 0.85), RMS 0.25 | 29.3 | placed (−20, −12) via 017 | passes (1622 / 1493, (0, −1)) |
+  | zoom_ladder-011 | found: 1241 pts, nbr cov 0.96 (hull 0.79), RMS 0.33 | 26.8 | placed (−18, −11) via 010 | passes (1561 / 1432, (0, −1)) |
+  | zoom_ladder-012 | found: 1379 pts, nbr cov 0.95 (hull 0.76), RMS 0.35 | 24.6 | placed (−15, −9) via 011 | passes (1692 / 1549, (0, −1)) |
+  | zoom_ladder-013 | found: 1512 pts, nbr cov 0.94 (hull 0.73), RMS 0.38 | 22.8 | placed (−12, −7) via 020 | passes (1694 / 1554, (0, −1)) |
+  | zoom_ladder-014 | found: 1622 pts, nbr cov 0.94 (hull 0.73), RMS 0.39 | 21.3 | placed (−9, −6) via 013 | passes (1736 / 1590, (0, −1)) |
+  | zoom_ladder-015 | found: 1739 pts, nbr cov 0.93 (hull 0.72), RMS 0.39 | 19.9 | placed (−8, −5) via 014 | passes (1853 / 1708, (0, 0)) |
+  | zoom_ladder-016 | found: 1846 pts, nbr cov 0.92 (hull 0.66), RMS 0.42 | 18.7 | placed (−7, −2) via 015 | passes (1885 / 1756, (0, −1)) |
+  | zoom_ladder-017 | found: 1909 pts, nbr cov 0.91 (hull 0.58), RMS 0.43; **refused before** | 17.7 | placed (−3, 0) via 016 | passes (1975 / 1778, (0, 0)) |
+  | zoom_ladder-018 | found: 1987 pts, nbr cov 0.90 (hull 0.56), RMS 0.46; **refused before** | 16.7 | placed (−1, 0) via pan-001 | passes (1951 / 1626, (0, 0)) |
+  | zoom_ladder-019 | found: 2075 pts, nbr cov 0.90 (hull 0.53), RMS 0.51; **refused before** | 15.9 | placed (−1, 0) via pan-001 | passes (2273 / 2164, (0, 0)) |
+  | zoom_ladder-020 | found: 2084 pts, nbr cov 0.89 (hull 0.49), RMS 0.53; **refused before** | 15.6 | placed (−1, 0) via pan-001 | — |
+  | pan-mid-001 | found: 916 pts, nbr cov 0.95 (hull 0.81), RMS 0.27 | 31.2 | registration-failed (axes-disagree) | passes (320 / 244, (−505, −16)) |
+  | pan-mid-002 | found: 1093 pts, nbr cov 0.97 (hull 0.93), RMS 0.22 | 31.2 | placed (−11, −15) via ladder-012 | passes (567 / 256, (−530, −29)) |
+  | pan-mid-003 | found: 985 pts, nbr cov 0.96 (hull 0.92), RMS 0.27 | 31.2 | placed (−25, −25) via ladder-009 | passes (306 / 168, (−697, −40)) |
+  | pan-mid-004 | found: 638 pts, nbr cov 0.95 (hull 0.87), RMS 0.34 | 31.2 | placed (−41, −40) via pan-mid-003 | passes (274 / 162, (−784, −62)) |
+  | pan-mid-005 | found: 934 pts, nbr cov 0.93 (hull 0.82), RMS 0.33 | 31.4 | registration-failed (too-few-inliers) | passes (620 / 259, (−564, +24)) |
+  | pan-mid-006 | found: 790 pts, nbr cov 0.88 (hull 0.82), RMS 0.34 | 31.4 | registration-failed (too-few-matches) | passes (546 / 296, (+192, −330)) |
+  | pan-mid-007 | found: 985 pts, nbr cov 0.91 (hull 0.84), RMS 0.29 | 31.4 | registration-failed (too-few-matches) | refused: too-few-inliers (79 / 67) |
+  | pan-mid-008 | refused: line contrast −2.06 < 0.6 (locked ground) | — | grid-not-found | passes (125 / 102, (+578, −204)) |
+  | pan-mid-009 | found: 200 pts, nbr cov 0.85 (hull 0.73), RMS 0.35 | 31.4 | registration-failed (too-few-matches) | passes (390 / 228, (+762, −145)) |
+  | pan-mid-010 | refused: line contrast −0.15 < 0.6 (locked ground) | — | grid-not-found | refused: too-few-inliers (129 / 77) |
+  | pan-mid-011 | refused: points 36 < 100 (hills, buildings) | — | grid-not-found | passes (333 / 185, (+515, +277)) |
+  | pan-mid-012 | refused: axis angle error 26.0° > 6 (cloud, buildings) | — | grid-not-found | passes (128 / 82, (+56, +441)) |
+  | pan-mid-013 | found: 858 pts, nbr cov 0.94 (hull 0.79), RMS 0.27 | 31.2 | registration-failed (axes-disagree) | passes (1496 / 1120, (−160, +329)) |
+  | pan-mid-014 | found: 819 pts, nbr cov 0.92 (hull 0.79), RMS 0.33 | 31.2 | registration-failed (axes-disagree) | — |
+
+  (Session refusals name the reason against the reference `pan-001`; the attempt against the last placed frame
+  failed too. The pitches in brackets for ladder steps 2–4 are carried from step 5 by the adjacent screen scales;
+  step 1's is read by eye from the crossings' spacing, because 1 → 2 was refused.)
+
+  **The pan-mid loop.** The pitch is 31.1–31.5 px in all ten frames with a grid, so the zoom held. Steps between
+  consecutive frames are 366–787 px; the two that `screen_motion` refused (007 → 008, 67 inliers; 010 → 011, 77)
+  cross locked ground.
+  - **Return frame:** `pan-mid-013` against `pan-mid-001` registers directly: offset **(3, 0)**, 2346
+    supporting matches of 2346 inliers, no runner-up, fractional offset (3.043, 0.026), margin 0.457 cells,
+    median residual **0.057 cells / 1.78 px**, lattice-to-lattice linear part the identity within 0.0007. The
+    screen moved (+80, +15) px between them (2.6 cells), so the camera came back to within about three cells of
+    the start, not exactly.
+  - **The loop does not close through chained offsets.** Of the seven consecutive pairs where both frames have
+    a grid, two register (003 → 004: (−16, −15), residual 0.046; 006 → 007: (−4, 13), 0.112). Five are refused,
+    with `residual-too-high` (001 → 002 0.258, 002 → 003 0.164, 005 → 006 0.330, 013 → 014 0.292) or
+    `too-few-supporting` (004 → 005: 8 of 162). The other link frames (008, 010, 011, 012) have no detected
+    grid. So no chain of accepted registrations joins 001 to 013 through the loop.
+  - **The refused votes still compose.** Each refused step's vote is unanimous or nearly so (runner-up 0–32
+    votes), and the winners agree wherever a check exists: 001 → 002 (−6, −10) plus 002 → 013 (9, 10) is (3, 0),
+    the direct return; 001 → 013 (3, 0) plus 013 → 014 (1, −9) is (4, −9), the direct 001 → 014; 005 → 006
+    (−11, −12) plus 006 → 007 (−4, 13) is (−15, 1), the accepted direct 005 → 007 (residual 0.053). In the session
+    profile, pan-mid-002, 003 and 004 sit at (−11, −15), (−25, −25) and (−41, −40), placed through the ladder, and
+    the differences are 002 → 003's refused winner (−14, −10) and 003 → 004's accepted (−16, −15).
+  - **Why the long steps are refused: parallax (inference).** The inliers of each long step cluster on one or two
+    buildings or industries (for 001 → 002, x 1026–1197, y 96–211 in frame a). Mapped through the two lattices,
+    each cluster is off the integer offset by a consistent amount, not by noise. As a screen vector in frame b,
+    the median offset error points along the pan in 12 of 13 pairs checked (cosine to the centre move +0.99 to
+    +1.00). Its size is 0.2–2.2% of the pan distance: 1.1–2.9 px on accepted pairs and 3–12 px on refused ones
+    (3 px is 0.2 cells at the widest zoom).
+    In every case the features moved further than the ground under them. Features above the ground plane do
+    that under a perspective camera when it moves. The exception, 004 → 005 (787 px, cosine 0.27), is the
+    refused split vote.
+  - **Nudge: none.** No consecutive pair moved by less than 366 px. The smallest move between any two pan-mid
+    frames is the return, 81 px (2.6 cells). A sub-cell nudge was not captured; the 007 → 008 and 010 → 011
+    moves are unknown (refused), but a nudge would share almost all features and pass easily.
+  - **Step over half a screen:** 003 → 004 moved 698 px (48% of the width) and registers cleanly (residual
+    0.046, all 168 inliers supporting). 004 → 005 moved 787 px (55%): screen motion passes (162 inliers, 35% of
+    the search area in common), and registration refuses it (`too-few-supporting`, 8). 009 → 010 moved 762 px,
+    but 010 has no grid.
+
+  **The wide pan (`pan-001..004`).** At the widest zoom (pitch 15.6–15.7 px, the same as ladder step 20). It is
+  not a loop: `pan-004` sits (−796, −226) px from `pan-001`. With steps of 340–627 px (22–40 cells), 001 → 002 is
+  refused `too-few-supporting` (31 of 131), 002 → 003 `residual-too-high` (0.23, vote (8, −11)), and 001 → 003
+  `axes-disagree`. `pan-004`, mostly locked ground, is refused (step ratio, below). `pan-001` registers to
+  `zoom_ladder-020` (offset (1, 0), residual 0.125, 1481 supporting), and to steps 18 and 16 consistently ((1, 0);
+  (7, 2) refused on residual 0.23, whose winner equals 16 → 20 (6, 2) plus (1, 0)).
+
+  **Zoom ladder.** The camera did not pan: neighbouring centres agree within 4 px. In the session profile the
+  board point under the screen centre is (47.6, 34.9) at steps 5, 13 and 20, within 0.1 cells.
+  - **Grid per step:** found at steps 5–20 (16 frames), refused at steps 1–4. Measured pitch 55.1 px (step 5) to
+    15.6 px (step 20), 3.5x. Each step zooms out by 1.43x (step 2 → 3) down to 1.02x (19 → 20), by the adjacent
+    screen scales. EXP-005 estimated the same ladder's pitch by carrying one lattice down the screen
+    homographies: its 56.5, 33.1, 23.2, 18.9 and 15.7 px at steps 5, 9, 13, 16 and 20 are within 3% of the 55.1,
+    32.3, 22.8, 18.7 and 15.6 px measured here. So the zoom steps look like one fixed set, and EXP-005's estimate
+    held up.
+  - **Steps 1–4 are refused** at the spacing stage: the detector finds 900–1300 crossing candidates but
+    estimates the step at 11.5–50 px. The true pitch is about 67, 86 and 124 px (steps 4, 3, 2, carried by
+    screen scale) and about 180 px by eye at step 1, and steps 1–2 are beyond `max_spacing_px` (120). Not fixed.
+  - **Registration:** every adjacent pair from 5 to 20 registers (residual 0.022–0.079 cells). Of the 120 pairs
+    among steps 5–20, 93 register: residual at most 0.142 cells (2.1 px), margin at least 0.457, runner-up at most
+    58 votes. The other 27 are refused by `screen_motion`
+    (`too-few-inliers`), and none fails at the lattice stage. All 78 non-adjacent offsets equal the sum of the
+    adjacent ones.
+  - **Widest direct jump** (pitch ratio): 5 → 13 (2.41x), 6 → 14 (2.20), 7 → 15 (2.04), 8 → 16 (1.92), 9 → 17
+    (1.83), 10 → 18 (1.75), 11 → 20 (1.71). Every start from 11 reaches 20, and the registrable jumps are
+    contiguous. EXP-005, by screen motion only, found 2.07–2.24x at the middle steps and 1.3–1.65x at the close
+    end, where its ground was plain. With buildings in view the close end now reaches 2.4–2.6x (screen motion 3 →
+    8, 4 → 11, 5 → 13).
+  - **Direction matters.** Registration is not symmetric: 5 → 13 passes (106 inliers) and 13 → 5 is refused
+    (50). 20 → 12 passes screen motion (84) but is refused `too-few-supporting` (50), while 12 → 20 registers. A
+    frame registered against a wider anchor (zooming in) reaches less far than the other way round.
+  - **Across sequences:** `pan-mid-002` registers with every ladder step tried: 5, 8–14 and 16. That is a 1.73x
+    zoom-in plus a pan to step 5, and 0.58–1.10x to the others. All nine offsets agree with the ladder chain: for
+    example, pan-mid-002 → step 5 (−22, −8) plus 5 → 13 (21, 16) is (−1, 8), the direct pan-mid-002 → 13.
+    `pan-mid-001`, `-013` and `-014` against steps 12–16 pass screen motion in 11 pairs and are all refused:
+    `axes-disagree` in 10 (linear part off identity by 0.18–0.59), `ambiguous-offset` once. Their inliers sit on
+    the San Fernando nameplate and resource badges (x 449–595, y 213–293 in pan-mid-001). By eye, those
+    shrink less than the ground when zooming out (badge spacing about 60 px at pitch 31, about 50 px at pitch
+    18.7), so the lattice map comes out as a scaling, and the refusal is right.
+
+  **Widest zoom: EXP-005's margin did not hold.** At ladder step 20 (pitch 15.6 px, the zoom of EXP-005's
+  `build_mode-002`) hull coverage was 0.494, and the old gate refused it. So were steps 17–19 (0.53–0.58) and
+  `pan-001..004` (0.48–0.56). Hull coverage falls steadily as the view widens: 0.93 at step 5, 0.73 at 13, 0.49
+  at 20. Each of those lattices is right. The pitch is continuous with the ladder (step 17's estimated spacing
+  17.4 px against 17.7 expected from step 16 and the screen scale). Predicted crossings sit on the marks on plain
+  ground (3x crops of `pan-001` and step 20), and the labels sit on the same ground as at the closer steps
+  (crops). What the hull adds as the view widens is buildings, hills, clouds and locked ground, where no
+  crossings are seen. After the change, RMS at step 20 is 0.53 px (limit 1.2), against `build_mode-002`'s
+  1.105. But `pan-001..003` at the same zoom, with hills in view, reach RMS 1.05–1.11 px and contrast 0.65–0.81
+  (limit 0.6): a thin margin remains for wide views with hills.
+
+  **Terrain.**
+  - **Locked ground** (the dark-blue areas: a padlock icon tiled over faint grid lines; "locked" is read from
+    the icon, not verified) covers much of `pan-mid-007..010` and `pan-004`. `pan-mid-008` and `-010` are
+    refused on line contrast (−2.06, −0.15): the fitted lines read lighter than the cells there. `pan-004` fits
+    a sheared basis (below). `pan-mid-009`, mostly locked ground, is found with 200 points, the fewest of any
+    accepted frame. Screen motion
+    across locked ground is weak: 007 → 008 (67 inliers) and 010 → 011 (77) are refused, and the padlock tiling
+    repeats, so it fails the ratio test. EXP-005's "large dark-blue area" may have been locked ground too, but
+    that is not checked.
+  - **Hills, buildings and water:** `pan-mid-011` (hills in build-mode shading, buildings, water at the bottom
+    left) is refused with 36 points. `pan-mid-012` (a cloud over a third of the view, dense buildings) is refused
+    on axis angle error 26°, so its line-family directions were mis-measured. Why was not investigated.
+  - **Registration over terrain:** pairs whose inliers lie on buildings and industries carry the parallax above.
+    Over plain ground, at one camera position or under a zoom (the ladder), residuals stay at 0.02–0.14 cells.
+    At the wide end of the ladder the same 1–2 px residual is more of a cell: 15 → 20 reads 0.142 against the
+    0.15 limit.
+
+  **What did not work, or needed a fix:**
+  - **Coverage measured occlusion, not the half-step lattice it exists to catch.** Hull coverage (matched over
+    predicted points inside the convex hull of the matches) refused correct lattices at 0.49–0.58. The same
+    matched points indexed as a half-step lattice on one axis score 0.24–0.47 on it (frames with at least 100
+    points), so there is no room for a threshold between them. New
+    acceptance test, `neighbour_coverage`: matched over the predicted points inside the region that have at least
+    4 of their 8 lattice neighbours matched (`min_neighbour_coverage` 0.6, `coverage_neighbours` 4). An occluded
+    patch drops out except at its rim. A half-step lattice scores exactly 0 by construction: its matched points
+    have at most 2 matched neighbours, and its in-between points have 4–6 but are unmatched. On the real frames,
+    accepted lattices score 0.85–0.98, and the half-step versions 0.00 on one axis or both. `min_coverage`
+    (hull) now defaults to 0.0; the value is still reported, and an old profile's config reproduces its
+    results.
+  - **That change let a sheared basis through.** `pan-004` (mostly locked ground) fits u at 0° with a 24.2 px
+    step, which is u + v of the true lattice. The crossings are the same points, so no coverage measure can tell,
+    and the old gate had refused it only by coincidence (hull coverage 0.48). The axis-angle check passed because
+    the measured line families were wrong too. `canonicalise` would refuse it in calibration, but `detect_grid`
+    should not return it. New acceptance test, `step_ratio`: longer over shorter lattice step at the lattice
+    centre, at most `max_step_ratio` 1.25. All accepted frames in EXP-003 to EXP-006 are at 1.00–1.06; `pan-004`
+    is at 1.54. It runs last, so the frames refused for other reasons keep their earlier first reason.
+  - **Before and after, `detect_grid` on all 106 recon frames:** found 40 before, 47 after. The 7 changes are
+    `pan-001..003` and `zoom_ladder-017..020`, all with lines by eye. None of the 68 frames of earlier sessions
+    changes outcome, and the found ones keep their points.
+  - **Calibration reached less than the registrations allow.** Each frame is tried against the reference and the
+    last frame placed, once. On all 38 frames in capture order, with `pan-001` as reference, that placed 4
+    frames (`pan-001`, ladder 18–20). Ladder steps 5–17 came before any frame that could bridge to them. New:
+    `BoardCalibration.retry_failed(images)` tries the `registration-failed` frames again, pass after pass, until
+    a pass places none. Anchors are unchanged, so each newly placed frame opens the next. `tvw-detect calibrate`
+    runs it by default (`--no-retry` to skip). Same session: **20 placed** (74 s; three retry passes placed 5, 4
+    and 7, and a fourth placed none): `pan-001`, ladder 5–20, and `pan-mid-002..004`, every offset consistent
+    with the pairwise results. The ladder alone places 16 frames with or without the retry (steps 5–20; 12 before
+    the coverage change), and the pan-mid loop alone places 2.
+  - Not changed: the registration thresholds. The residual gate refuses long pan steps whose votes were right in
+    every check available. But the parallax that causes it reaches about 0.4 cells on the 787 px step, where the
+    vote already splits. Loosening it would trade a safe refusal for an unbounded risk. Not changed either: the
+    close-zoom spacing estimate.
+  - Slips, corrected before the numbers above: the first version of the evidence test subtracted frame offsets
+    from board coordinates (they need none), and assumed 13 → 5 registers because 5 → 13 does.
+- **Screenshots / artefacts:** [evidence/exp-006](evidence/exp-006/index.md): eight frames with sidecars, and
+  board-overlay crops with labels from the calibration profiles, showing the same labels on the same ground
+  across the pan loop and the ladder. Scratch scripts were not kept; the numbers are reproducible with
+  `detect_grid`, `register`, `screen_motion` and `tvw-detect calibrate` on the frames named.
+- **Conclusion:** on frames with grid lines, calibration is verified across a zoom ladder from 55 px to 15.6 px
+  cells (16 steps, offsets consistent along every path, direct jumps up to 2.4x), across pans combined with
+  zooms (`pan-mid-002` against the ladder, `pan-001` against step 20), and for a pan loop's return frame against
+  its start. The pan loop does not close through chained offsets. Long same-zoom steps over scenery that is
+  mostly buildings are refused on parallax, though their votes composed correctly wherever checked, and locked
+  ground, hills and clouds stop detection in four loop frames. A sub-cell nudge was not captured. Detection now
+  holds at the widest zoom, with a coverage test that measures what it was meant to.
+- **Follow-up:**
+  1. Same-zoom pan steps of about a quarter screen, plus the sub-cell nudge, which is still missing. Step size
+     alone did not decide it: which features matched did (698 px registered at 0.046 cells, 505 px was refused
+     at 0.258), so smaller steps raise the odds but are not a guarantee.
+  2. Registration against parallax: weight matches by agreement with the ground, or use the grid lines' own
+     phase for the fractional part, so long steps can be verified rather than refused.
+  3. Close zoom (ladder steps 1–4): fix the spacing estimate (the crossing marks' arms seem to give short
+     spacings; not checked) and allow a pitch above 120 px.
+  4. Locked ground: the padlock tiling defeats the line contrast and the line-family estimate. Mask it, or
+     accept that calibration frames should avoid it.
+  5. Try registration both ways (a → b and b → a) before refusing: the ratio test and RANSAC are not symmetric.

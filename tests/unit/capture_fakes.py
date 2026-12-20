@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
+from tvw_solver.capture.hotkeys import Hotkey, HotkeyRegistrationError
 from tvw_solver.capture.models import MonitorInfo, RawWindow, Rect, RgbImage
 
 OWN_PID = 1
@@ -44,6 +45,9 @@ class FakeWindowSystem:
     foreground: int | None = GAME_PID
     exe_paths: dict[int, str] = field(default_factory=dict)
     versions: dict[str, str] = field(default_factory=dict)
+    strings: dict[str, dict[str, str]] = field(default_factory=dict)
+    processes: dict[int, str] = field(default_factory=dict)
+    """pid -> exe file name, for ``find_process_ids``."""
     monitor_list: list[MonitorInfo] = field(
         default_factory=lambda: [
             MonitorInfo(rect=Rect(0, 0, 2560, 1440), dpi=144, primary=True),
@@ -60,8 +64,16 @@ class FakeWindowSystem:
     def process_image_path(self, pid: int) -> str | None:
         return self.exe_paths.get(pid)
 
+    def find_process_ids(self, exe_name: str) -> list[int]:
+        return [
+            pid for pid, name in self.processes.items() if name.casefold() == exe_name.casefold()
+        ]
+
     def file_version(self, path: str) -> str | None:
         return self.versions.get(path)
+
+    def version_strings(self, path: str) -> dict[str, str]:
+        return dict(self.strings.get(path, {}))
 
     def monitors(self) -> list[MonitorInfo]:
         return list(self.monitor_list)
@@ -95,6 +107,39 @@ class FakeGrabber:
         if self.images:
             return self.images.pop(0)
         return gradient(region.width, region.height)
+
+
+@dataclass
+class FakeHotkeySource:
+    """Replays scripted presses: a hotkey id, ``None`` (message loop ended) or an exception."""
+
+    presses: list[int | None | BaseException] = field(default_factory=list)
+    refuse: dict[str, str] = field(default_factory=dict)
+    """str(hotkey) -> reason, to make ``register`` fail for that key."""
+    registered: dict[int, Hotkey] = field(default_factory=dict)
+    log: list[str] = field(default_factory=list)
+    closed: bool = False
+
+    def register(self, hotkey_id: int, hotkey: Hotkey) -> None:
+        if str(hotkey) in self.refuse:
+            raise HotkeyRegistrationError(hotkey, self.refuse[str(hotkey)])
+        self.registered[hotkey_id] = hotkey
+        self.log.append(f"register {hotkey_id} {hotkey}")
+
+    def unregister(self, hotkey_id: int) -> None:
+        del self.registered[hotkey_id]
+        self.log.append(f"unregister {hotkey_id}")
+
+    def wait(self) -> int | None:
+        if not self.presses:
+            return None
+        press = self.presses.pop(0)
+        if isinstance(press, BaseException):
+            raise press
+        return press
+
+    def close(self) -> None:
+        self.closed = True
 
 
 @dataclass

@@ -15,7 +15,11 @@ from tvw_solver.capture.png import encode_png
 
 log = logging.getLogger(__name__)
 
-SIDECAR_SCHEMA = 1
+SIDECAR_SCHEMA = 2
+"""2: ``environment.game`` names the exe's version fields as the exe's (``exe_file_version``,
+``exe_product_version``, ...), adds ``engine``, ``steam`` and ``version`` (value and source), and
+the sidecar gains ``sequence`` (hotkey numbering, ``null`` for one-shot captures).
+1: the first layout, with ``environment.game.file_version``."""
 NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 """Labels and session names: a letter or digit, then letters, digits, ``_`` or ``-``; 64 max."""
 
@@ -64,12 +68,14 @@ def build_sidecar(
     image_name: str,
     backend: str,
     environment: dict[str, object],
+    sequence: dict[str, object] | None = None,
 ) -> dict[str, object]:
     """The JSON metadata saved next to a frame."""
     image = frame.image
     return {
         "schema": SIDECAR_SCHEMA,
         "label": label,
+        "sequence": sequence,
         "session": session,
         "image": image_name,
         "captured_at": frame.captured_at.astimezone(UTC).isoformat(),
@@ -94,6 +100,7 @@ def save_capture(
     session: str,
     backend: str,
     environment: dict[str, object],
+    sequence: dict[str, object] | None = None,
 ) -> SavedCapture:
     """Write ``<stem>.png`` and ``<stem>.json`` into ``out_dir``; never overwrite either."""
     if frame.image is None:
@@ -112,6 +119,7 @@ def save_capture(
         image_name=image_path.name,
         backend=backend,
         environment=environment,
+        sequence=sequence,
     )
     with image_path.open("xb") as f:
         f.write(encode_png(frame.image))

@@ -26,6 +26,15 @@ _MDT_EFFECTIVE_DPI = 0
 _DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
 _PROCESS_PER_MONITOR_DPI_AWARE = 2
 _ERROR_ACCESS_DENIED = 5
+_TH32CS_SNAPPROCESS = 0x2
+_INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+_VERSION_STRING_NAMES = (
+    "FileVersion",
+    "ProductVersion",
+    "ProductName",
+    "CompanyName",
+    "FileDescription",
+)
 _AWARENESS_NAMES = {0: "unaware", 1: "system", 2: "per-monitor"}
 
 _WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -40,6 +49,21 @@ class _MONITORINFO(ctypes.Structure):
         ("rcMonitor", wintypes.RECT),
         ("rcWork", wintypes.RECT),
         ("dwFlags", wintypes.DWORD),
+    ]
+
+
+class _PROCESSENTRY32W(ctypes.Structure):
+    _fields_ = [
+        ("dwSize", wintypes.DWORD),
+        ("cntUsage", wintypes.DWORD),
+        ("th32ProcessID", wintypes.DWORD),
+        ("th32DefaultHeapID", ctypes.c_size_t),  # ULONG_PTR
+        ("th32ModuleID", wintypes.DWORD),
+        ("cntThreads", wintypes.DWORD),
+        ("th32ParentProcessID", wintypes.DWORD),
+        ("pcPriClassBase", ctypes.c_long),
+        ("dwFlags", wintypes.DWORD),
+        ("szExeFile", wintypes.WCHAR * wintypes.MAX_PATH),
     ]
 
 
@@ -145,6 +169,12 @@ class _Api:
             kernel32, "OpenProcess", wintypes.HANDLE, wintypes.DWORD, b, wintypes.DWORD
         )
         self.CloseHandle = _bind(kernel32, "CloseHandle", b, wintypes.HANDLE)
+        self.CreateToolhelp32Snapshot = _bind(
+            kernel32, "CreateToolhelp32Snapshot", wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD
+        )
+        entry_p = ctypes.POINTER(_PROCESSENTRY32W)
+        self.Process32FirstW = _bind(kernel32, "Process32FirstW", b, wintypes.HANDLE, entry_p)
+        self.Process32NextW = _bind(kernel32, "Process32NextW", b, wintypes.HANDLE, entry_p)
         self.QueryFullProcessImageNameW = _bind(
             kernel32,
             "QueryFullProcessImageNameW",
@@ -304,23 +334,73 @@ class Win32WindowSystem:
         finally:
             self._api.CloseHandle(handle)
 
-    def file_version(self, path: str) -> str | None:
+    def find_process_ids(self, exe_name: str) -> list[int]:
         api = self._api
-        size = int(api.GetFileVersionInfoSizeW(path, None))
+        snapshot = api.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
+        if not snapshot or snapshot == _INVALID_HANDLE_VALUE:
+            log.warning(
+                "process snapshot failed (error %s)",
+                ctypes.get_last_error(),
+                extra={"event": "process_snapshot_failed"},
+            )
+            return []
+        wanted = exe_name.casefold()
+        found: list[int] = []
+        try:
+            entry = _PROCESSENTRY32W()
+            entry.dwSize = ctypes.sizeof(_PROCESSENTRY32W)
+            ok = api.Process32FirstW(snapshot, ctypes.byref(entry))
+            while ok:
+                if entry.szExeFile.casefold() == wanted:
+                    found.append(int(entry.th32ProcessID))
+                ok = api.Process32NextW(snapshot, ctypes.byref(entry))
+        finally:
+            api.CloseHandle(snapshot)
+        return found
+
+    def _version_block(self, path: str) -> ctypes.Array[ctypes.c_char] | None:
+        size = int(self._api.GetFileVersionInfoSizeW(path, None))
         if size <= 0:
             return None
         data = ctypes.create_string_buffer(size)
-        if not api.GetFileVersionInfoW(path, 0, size, data):
+        if not self._api.GetFileVersionInfoW(path, 0, size, data):
             return None
+        return data
+
+    def _query(self, data: ctypes.Array[ctypes.c_char], sub_block: str) -> tuple[int, int] | None:
         ptr = ctypes.c_void_p()
         length = wintypes.UINT()
-        if not api.VerQueryValueW(data, "\\", ctypes.byref(ptr), ctypes.byref(length)):
+        if not self._api.VerQueryValueW(data, sub_block, ctypes.byref(ptr), ctypes.byref(length)):
             return None
-        if not ptr.value or length.value < ctypes.sizeof(_VS_FIXEDFILEINFO):
+        if not ptr.value:
             return None
-        info = _VS_FIXEDFILEINFO.from_address(ptr.value)
+        return ptr.value, int(length.value)
+
+    def file_version(self, path: str) -> str | None:
+        data = self._version_block(path)
+        found = None if data is None else self._query(data, "\\")
+        if found is None or found[1] < ctypes.sizeof(_VS_FIXEDFILEINFO):
+            return None
+        info = _VS_FIXEDFILEINFO.from_address(found[0])
         ms, ls = info.dwFileVersionMS, info.dwFileVersionLS
         return f"{ms >> 16}.{ms & 0xFFFF}.{ls >> 16}.{ls & 0xFFFF}"
+
+    def version_strings(self, path: str) -> dict[str, str]:
+        data = self._version_block(path)
+        if data is None:
+            return {}
+        translation = self._query(data, "\\VarFileInfo\\Translation")
+        if translation is None or translation[1] < 4:
+            return {}
+        lang, codepage = (ctypes.c_uint16 * 2).from_address(translation[0])
+        prefix = f"\\StringFileInfo\\{lang:04x}{codepage:04x}\\"
+        strings: dict[str, str] = {}
+        for name in _VERSION_STRING_NAMES:
+            found = self._query(data, prefix + name)
+            if found is not None:
+                # The length counts WCHARs, including the terminating NUL when there is one.
+                strings[name] = ctypes.wstring_at(found[0], found[1]).split("\0", 1)[0]
+        return strings
 
     # -- displays ------------------------------------------------------------------------------
 

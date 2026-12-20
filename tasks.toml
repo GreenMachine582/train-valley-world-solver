@@ -111,9 +111,14 @@ EXP-001's gaps, with `tvw-recon hotkey`: win and fail results screens, a train m
 (with the objective counter changing), bridge and signal placement, camera pan and zoom, a refused
 placement, the main menu and level select, the in-game version, and what mode the game really runs in
 (Settings says exclusive fullscreen; the frames show a 1440x1080 window).
+
+For board-calibration, also a pan and zoom sequence: grid-on frames while panning in small steps (well
+under a screen each), then zooming in and out one notch at a time, holding the camera still for each
+frame. Label grid frames by build mode (e.g. `--labels grid-off,grid-on-track`).
 """
 acceptance = [
   "Each listed screen or state has a frame referenced from an experiment log entry, or is recorded as not reachable",
+  "A pan and zoom sequence of grid-on frames is captured and referenced from an experiment log entry",
 ]
 
 # ---------------------------------------------------------------------------
@@ -148,8 +153,23 @@ phase = "p1-perception"
 owner = "you"
 depends_on = ["window-capture"]
 summary = "Merge release-please's PR (#2, `chore(main): release 0.1.0`): the package skeleton and the recon tools."
+status = "done"
 acceptance = [
   "v0.1.0 is tagged and published on the Releases page",
+]
+
+[[tasks]]
+id = "slow-steam-test"
+title = "Make the slow Steam lookup test fast"
+type = "fix"
+phase = "p1-perception"
+depends_on = ["window-capture"]
+summary = """
+`tests/test_capture_steam.py::TestFindSteamApp::test_windows_style_path` takes 21-63 s locally (seen
+during board-detection). Find out why and make it fast without losing what it covers.
+"""
+acceptance = [
+  "The test runs in under a second locally and on CI, and still covers Windows-style Steam paths",
 ]
 
 [[tasks]]
@@ -168,6 +188,7 @@ title = "Detect board bounds and candidate grid or positions"
 type = "feat"
 phase = "p1-perception"
 depends_on = ["record-test-environment", "identify-board-and-ui", "window-capture"]
+status = "done"
 acceptance = [
   "Board bounds and candidate positions are detected on saved frames, with confidence values",
 ]

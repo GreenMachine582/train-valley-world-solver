@@ -123,6 +123,21 @@ shows them in build modes); thresholds can be overridden with `--config file.jso
 [EXP-003](experiments/experiment-log.md#-exp-003--grid-characterisation-and-lattice-detection-on-saved-pairs)
 and [architecture.md](docs/architecture.md#perception).
 
+### 🧭 Board coordinates across frames
+
+One frame's lattice numbers its cells from an arbitrary origin, so after a pan or zoom the same cell gets new
+numbers. `tvw-detect calibrate` anchors one board coordinate frame to a reference frame and registers each
+other frame into it. It writes a calibration profile (`calibration.json`, with a board-to-screen homography
+per frame) and overlays with board (u, v) labels:
+
+```powershell
+.venv\Scripts\tvw-detect calibrate experiments\evidence\exp-002\pair-016-grid-on.png experiments\evidence\exp-004\pair-017-grid-off.png experiments\evidence\exp-004\pair-017-grid-on.png
+```
+
+It exits 0 when every frame is placed and 2 when some are not, listing them. Frames must show the grid lines and
+overlap the reference or the last frame placed. Details: [EXP-004](experiments/experiment-log.md#-exp-004--board-calibration-across-camera-moves)
+and [architecture.md](docs/architecture.md#board-calibration-implemented).
+
 ## 📚 Docs
 
 | Doc | Covers |

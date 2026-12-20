@@ -1,11 +1,21 @@
 """``tvw-detect``: offline detection on saved frames (docs/architecture.md#perception).
 
     tvw-detect grid <image> [--reference <grid-off>] [--config file.json] [--out DIR]
+    tvw-detect calibrate <frames...> [--reference F] [--config file.json]
+                         [--calibration-config file.json] [--out DIR]
 
-Prints the grid model, or the refusal, as JSON on stdout. Writes ``<stem>.grid.json`` (the same
-JSON plus the raw frame's path) and, when found, ``<stem>.grid-overlay.png`` into ``--out``
-(default ``experiments/annotations/``, git-ignored). Never writes next to the input frames.
-Exit codes: 0 found, 2 not found, 1 bad input, 64 usage.
+``grid`` prints the grid model, or the refusal, as JSON on stdout. Writes ``<stem>.grid.json``
+(the same JSON plus the raw frame's path) and, when found, ``<stem>.grid-overlay.png`` into
+``--out`` (default ``experiments/annotations/``, git-ignored). Exit codes: 0 found, 2 not found,
+1 bad input, 64 usage.
+
+``calibrate`` places the frames in one board frame anchored to the reference (default: the first
+frame listed), writes the calibration profile ``calibration.json`` and a
+``<stem>.board-overlay.png`` with board (u, v) labels per calibrated frame into ``--out``, and
+prints a summary as JSON. Exit codes: 0 all frames calibrated, 2 some failed (listed on stderr),
+1 bad input, 64 usage.
+
+Never writes next to the input frames.
 """
 
 from __future__ import annotations
@@ -16,10 +26,18 @@ import logging
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
-from tvw_solver.perception import GridDetectionConfig, GridModel, detect_grid
-from tvw_solver.perception.filters import load_rgb
-from tvw_solver.perception.overlay import write_result
+from tvw_solver.perception import (
+    BoardCalibration,
+    CalibrationConfig,
+    FrameCalibration,
+    GridDetectionConfig,
+    GridModel,
+    detect_grid,
+)
+from tvw_solver.perception.filters import load_rgb, save_rgb
+from tvw_solver.perception.overlay import render_board_overlay, write_result
 
 EXIT_FOUND = 0
 EXIT_ERROR = 1
@@ -45,16 +63,42 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument(
         "--out", type=Path, default=DEFAULT_OUT, help=f"output folder (default {DEFAULT_OUT})"
     )
+    c = sub.add_parser(
+        "calibrate", help="place saved frames in one board coordinate frame (calibration profile)"
+    )
+    c.add_argument("frames", type=Path, nargs="+", help="frames showing the grid lines (PNG)")
+    c.add_argument(
+        "--reference",
+        type=Path,
+        help="frame that anchors the board coordinates (default: the first frame listed)",
+    )
+    c.add_argument("--config", type=Path, help="JSON object of GridDetectionConfig overrides")
+    c.add_argument(
+        "--calibration-config", type=Path, help="JSON object of CalibrationConfig overrides"
+    )
+    c.add_argument(
+        "--out", type=Path, default=DEFAULT_OUT, help=f"output folder (default {DEFAULT_OUT})"
+    )
     return parser
+
+
+def _read_object(path: Path) -> dict[str, Any]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: expected a JSON object")
+    return data
 
 
 def load_config(path: Path | None) -> GridDetectionConfig:
     if path is None:
         return GridDetectionConfig()
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
-        raise ValueError(f"{path}: expected a JSON object")
-    return GridDetectionConfig.from_dict(data)
+    return GridDetectionConfig.from_dict(_read_object(path))
+
+
+def load_calibration_config(path: Path | None) -> CalibrationConfig:
+    if path is None:
+        return CalibrationConfig()
+    return CalibrationConfig.from_dict(_read_object(path))
 
 
 def _run_grid(args: argparse.Namespace) -> int:
@@ -78,6 +122,66 @@ def _run_grid(args: argparse.Namespace) -> int:
     return EXIT_FOUND if result.found else EXIT_NOT_FOUND
 
 
+def _run_calibrate(args: argparse.Namespace) -> int:
+    grid_cfg = load_config(args.config)
+    cal_cfg = load_calibration_config(args.calibration_config)
+    frames: list[Path] = list(args.frames)
+    if args.reference is not None:
+        frames = [args.reference] + [f for f in frames if f.resolve() != args.reference.resolve()]
+    stems = [f.stem for f in frames]
+    duplicates = sorted({s for s in stems if stems.count(s) > 1})
+    if duplicates:
+        raise ValueError(f"frame names must be unique: {', '.join(duplicates)}")
+    images = {f: load_rgb(f) for f in frames}  # every input must load before any work starts
+
+    cal = BoardCalibration(cal_cfg, grid_cfg)
+    args.out.mkdir(parents=True, exist_ok=True)
+    overlays: dict[str, str] = {}
+    for i, f in enumerate(frames):
+        result = cal.add_frame(images[f], frame_id=f.stem, path=f)
+        if isinstance(result, FrameCalibration):
+            path = args.out / f"{f.stem}.board-overlay.png"
+            save_rgb(path, render_board_overlay(images[f], result))
+            overlays[result.frame_id] = str(path)
+        elif i == 0 and args.reference is not None:
+            # An explicit reference that cannot calibrate anchors nothing: stop here.
+            print(
+                f"tvw-detect: reference {f} did not calibrate: {result.reason}: {result.detail}",
+                file=sys.stderr,
+            )
+            break
+    profile = args.out / "calibration.json"
+    cal.save(profile)
+    attempted = {fr.frame_id for fr in cal.frames.values()} | {x.frame_id for x in cal.failures}
+    not_attempted = [f.stem for f in frames if f.stem not in attempted]
+    summary: dict[str, Any] = {
+        "reference": cal.reference_id,
+        "profile": str(profile),
+        "calibrated": [
+            {
+                "frame_id": fr.frame_id,
+                "offset": list(fr.offset),
+                "registered_against": fr.registered_against,
+                "region_board": list(fr.region_board),
+                "overlay": overlays.get(fr.frame_id),
+            }
+            for fr in cal.frames.values()
+        ],
+        "failed": [
+            {"frame_id": x.frame_id, "reason": x.reason, "detail": x.detail} for x in cal.failures
+        ],
+        "not_attempted": not_attempted,
+    }
+    print(json.dumps(summary, indent=2))
+    if cal.failures or not_attempted:
+        for x in cal.failures:
+            print(f"tvw-detect: {x.frame_id}: {x.reason}: {x.detail}", file=sys.stderr)
+        for stem in not_attempted:
+            print(f"tvw-detect: {stem}: not attempted", file=sys.stderr)
+        return EXIT_NOT_FOUND
+    return EXIT_FOUND
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run ``tvw-detect``; returns the process exit code."""
     parser = build_parser()
@@ -91,6 +195,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         stream=sys.stderr,
     )
     try:
+        if args.command == "calibrate":
+            return _run_calibrate(args)
         return _run_grid(args)
     except (OSError, ValueError) as exc:
         print(f"tvw-detect: error: {exc}", file=sys.stderr)

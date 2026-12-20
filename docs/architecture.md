@@ -170,6 +170,59 @@ model or the refusal as JSON, writes `<stem>.grid.json` (plus the raw frame's pa
 `<stem>.grid-overlay.png` into `--out` (default `experiments/annotations/`, git-ignored), and exits 0 when
 found, 2 when not found, 1 on bad input.
 
+#### Board calibration (implemented)
+
+`perception/calibration.py` gives one board coordinate frame per session, so a cell keeps its (u, v) when the
+camera pans or zooms. Evidence:
+[EXP-004](../experiments/experiment-log.md#-exp-004--board-calibration-across-camera-moves).
+
+- `canonicalise(model, config=None) -> GridModel` fixes the axes from screen geometry alone: of the eight
+  symmetries of the square lattice that keep the origin, the one with +u down-right and +v up-right at the
+  centre of the board region, both at least `min_axis_margin_deg` from screen horizontal and vertical. The origin
+  stays. `CanonicalAxesError` when no symmetry qualifies. `detect_grid` already returns canonical models (all 17
+  grid frames in EXP-004); this makes it a checked property.
+- `register(model_a, frame_a, model_b, frame_b, config=None) -> LatticeOffset | RegistrationFailed`. ORB
+  features in both frames (HUD margins masked), Lowe's ratio test, a seeded OpenCV RANSAC homography for the
+  screen motion. Each inlier match is mapped into both lattices; on the ground plane the two lattice coordinates
+  of one point differ by the integer (du, dv). The rounded offsets are voted on; the result carries the evidence
+  (`matches`, `inliers`, `votes`, the runner-up and its votes, `supporting`, the fractional offset and
+  `margin_cells` to halfway, `residual_cells` and `residual_px` as medians over the inliers, the lattice-to-lattice
+  `axis_matrix`, the screen homography). Refusal reasons: `axes-not-canonical`, `too-few-matches`,
+  `no-screen-motion`, `too-few-inliers`, `axes-disagree` (the lattice-to-lattice map is not a translation, as
+  for a rotated or mirrored lattice), `ambiguous-offset` (a split vote, or a median offset near halfway),
+  `too-few-supporting`, `residual-too-high`. A repeating texture fails the ratio test, so it cannot vote.
+- `BoardCalibration(config, grid_config)`: board (u, v) are the canonical lattice coordinates of the reference,
+  the first frame added that calibrates. `add_frame(frame, frame_id=, path=) -> FrameCalibration |
+  CalibrationFailed` detects, canonicalises, and registers against the reference, then against the last frame
+  that calibrated (so a camera can travel further than one view's overlap). `FrameCalibration` has the frame's
+  `offset` (lattice − board), `board_to_screen(u, v)`, `screen_to_board(x, y)`, `board_cell_at(x, y)`,
+  `board_cell_polygon(u, v)` and the registration evidence. `CalibrationFailed.reason` is `grid-not-found`,
+  `axes-ambiguous`, `registration-failed` (with every attempt), `anchor-unavailable` or `duplicate-frame-id`.
+- `save(path)` / `load(path)` write and read the calibration profile (JSON, `kind: tvw-board-calibration`,
+  schema 1): both configs, the reference, each frame's path, content hash, `board_to_screen`, lattice
+  homography, offset and evidence, and the failures. After `load`, `add_frame` re-reads the anchor frames from
+  their paths and refuses if their content hash changed. No transform is hard-coded.
+- `CalibrationConfig`: every threshold (`from_dict` refuses unknown keys). The HUD margins and the count
+  thresholds (`min_inliers`, `min_supporting`) are calibration data for a 1440 x 1080 frame and 4000 ORB
+  features.
+- `overlay.render_board_overlay(image, frame, stride=5)` draws the lattice in board coordinates and labels
+  every cell whose u and v are multiples of `stride` with "u,v", so overlays of different frames can be
+  compared by eye.
+
+Feature matching lives in `filters.py` (`orb_features`, `match_descriptors`, `ransac_homography`), with the
+other OpenCV calls. Events: `registration_found`, `registration_failed`, `calibration_frame_added`,
+`calibration_failed`.
+
+`tvw-detect calibrate <frames...> [--reference F] [--config grid.json] [--calibration-config cal.json]
+[--out DIR]` processes the reference first (default: the first frame listed), writes `calibration.json` and a
+`<stem>.board-overlay.png` per placed frame into `--out`, prints a summary as JSON, and exits 0 when all frames
+were placed, 2 when some were not (listed on stderr; an explicit reference that fails stops the run), 1 on bad
+input, 64 on a usage error.
+
+Limits (EXP-004): only one real pan-and-zoom was available (pair 17); a large zoom jump may give too few
+inliers and need an intermediate frame; the board is assumed flat, so features on buildings and hills add
+parallax to the residual; a camera rotation has not been seen and would be refused.
+
 ### State and mapping
 
 Responsibilities:

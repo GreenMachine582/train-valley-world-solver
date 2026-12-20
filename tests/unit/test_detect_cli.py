@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+from board_synth import SYNTH_CALIBRATION, base_view, board_frame, panned, scenery, zoomed
 from grid_synth import Scene, grid_frame, plain_frame
 
 from tvw_solver.detect_cli import EXIT_ERROR, EXIT_FOUND, EXIT_NOT_FOUND, EXIT_USAGE, main
@@ -86,3 +87,104 @@ def test_missing_image_is_an_error(tmp_path: Path) -> None:
 
 def test_usage_error() -> None:
     assert main(["grid"]) == EXIT_USAGE
+
+
+# --- calibrate ----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def board_frames(tmp_path: Path) -> dict[str, Path]:
+    tex = scenery(0)
+    views = {
+        "a": base_view(),
+        "b": panned(base_view(), 3.6, -2.3),
+        "c": zoomed(base_view(), 1.25),
+    }
+    paths = {k: tmp_path / f"{k}.png" for k in views}
+    for k, h in views.items():
+        save_rgb(paths[k], board_frame(tex, h, noise_seed=ord(k)))
+    paths["plain"] = tmp_path / "plain.png"
+    save_rgb(paths["plain"], board_frame(tex, base_view(), line_contrast=0, crossing_contrast=0))
+    paths["cfg"] = tmp_path / "cfg.json"
+    paths["cfg"].write_text(json.dumps(MARGINS), encoding="utf-8")
+    paths["ccfg"] = tmp_path / "ccfg.json"
+    paths["ccfg"].write_text(json.dumps(SYNTH_CALIBRATION), encoding="utf-8")
+    return paths
+
+
+def _calibrate(paths: dict[str, Path], frames: list[str], out: Path, *extra: str) -> int:
+    return main(
+        [
+            "calibrate",
+            *(str(paths[f]) for f in frames),
+            "--config",
+            str(paths["cfg"]),
+            "--calibration-config",
+            str(paths["ccfg"]),
+            "--out",
+            str(out),
+            *extra,
+        ]
+    )
+
+
+def test_calibrate_writes_profile_and_labelled_overlays(
+    board_frames: dict[str, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out"
+    assert _calibrate(board_frames, ["a", "b", "c"], out) == EXIT_FOUND
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["reference"] == "a" and summary["failed"] == []
+    assert [f["frame_id"] for f in summary["calibrated"]] == ["a", "b", "c"]
+    profile = json.loads((out / "calibration.json").read_text(encoding="utf-8"))
+    assert profile["kind"] == "tvw-board-calibration"
+    assert profile["config"]["orb_features"] == 1500
+    assert profile["grid_config"]["margin_top"] == 8
+    for k in ("a", "b", "c"):
+        assert (out / f"{k}.board-overlay.png").stat().st_size > 0
+
+
+def test_calibrate_reference_goes_first(
+    board_frames: dict[str, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = _calibrate(
+        board_frames, ["a", "b"], tmp_path / "o", "--reference", str(board_frames["b"])
+    )
+    assert code == EXIT_FOUND
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["reference"] == "b"
+    assert [f["frame_id"] for f in summary["calibrated"]] == ["b", "a"]
+
+
+def test_calibrate_lists_failures_and_exits_2(
+    board_frames: dict[str, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = _calibrate(board_frames, ["a", "plain", "b"], tmp_path / "o")
+    assert code == EXIT_NOT_FOUND
+    captured = capsys.readouterr()
+    summary = json.loads(captured.out)
+    assert [f["frame_id"] for f in summary["failed"]] == ["plain"]
+    assert summary["failed"][0]["reason"] == "grid-not-found"
+    assert "plain: grid-not-found" in captured.err
+    assert not (tmp_path / "o" / "plain.board-overlay.png").exists()
+
+
+def test_calibrate_stops_when_the_explicit_reference_fails(
+    board_frames: dict[str, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = _calibrate(
+        board_frames, ["a", "b"], tmp_path / "o", "--reference", str(board_frames["plain"])
+    )
+    assert code == EXIT_NOT_FOUND
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["calibrated"] == [] and summary["not_attempted"] == ["a", "b"]
+
+
+def test_calibrate_missing_frame_is_an_error(board_frames: dict[str, Path], tmp_path: Path) -> None:
+    board_frames["gone"] = tmp_path / "gone.png"
+    assert _calibrate(board_frames, ["a", "gone"], tmp_path / "o") == EXIT_ERROR
+    assert not (tmp_path / "o" / "calibration.json").exists()
+
+
+def test_calibrate_usage_error() -> None:
+    assert main(["calibrate"]) == EXIT_USAGE

@@ -174,7 +174,10 @@ found, 2 when not found, 1 on bad input.
 
 `perception/calibration.py` gives one board coordinate frame per session, so a cell keeps its (u, v) when the
 camera pans or zooms. Evidence:
-[EXP-004](../experiments/experiment-log.md#-exp-004--board-calibration-across-camera-moves).
+[EXP-004](../experiments/experiment-log.md#-exp-004--board-calibration-across-camera-moves) and
+[EXP-005](../experiments/experiment-log.md#-exp-005--calibration-end-to-end-pan-zoom-ladder-and-terrain).
+Every frame given to calibration must show the build-mode grid lines: a frame without them is refused with
+`grid-not-found`, never placed from the scenery alone.
 
 - `canonicalise(model, config=None) -> GridModel` fixes the axes from screen geometry alone: of the eight
   symmetries of the square lattice that keep the origin, the one with +u down-right and +v up-right at the
@@ -191,6 +194,11 @@ camera pans or zooms. Evidence:
   `no-screen-motion`, `too-few-inliers`, `axes-disagree` (the lattice-to-lattice map is not a translation, as
   for a rotated or mirrored lattice), `ambiguous-offset` (a split vote, or a median offset near halfway),
   `too-few-supporting`, `residual-too-high`. A repeating texture fails the ratio test, so it cannot vote.
+- `screen_motion(gray_a, gray_b, config=None) -> ScreenMotion | RegistrationFailed` is registration's first
+  stage on its own (features, ratio test, RANSAC, the `min_matches` and `min_inliers` gates): it needs no grid
+  lines, so it measures whether two frames overlap enough before calibration is tried. `ScreenMotion` has the
+  screen homography and the inlier point pairs. Under a pan the homography is only right near its inliers
+  (parallax, EXP-005), so it is not used to carry a lattice into a frame without grid lines.
 - `BoardCalibration(config, grid_config)`: board (u, v) are the canonical lattice coordinates of the reference,
   the first frame added that calibrates. `add_frame(frame, frame_id=, path=) -> FrameCalibration |
   CalibrationFailed` detects, canonicalises, and registers against the reference, then against the last frame
@@ -219,9 +227,22 @@ other OpenCV calls. Events: `registration_found`, `registration_failed`, `calibr
 were placed, 2 when some were not (listed on stderr; an explicit reference that fails stops the run), 1 on bad
 input, 64 on a usage error.
 
-Limits (EXP-004): only one real pan-and-zoom was available (pair 17); a large zoom jump may give too few
-inliers and need an intermediate frame; the board is assumed flat, so features on buildings and hills add
-parallax to the residual; a camera rotation has not been seen and would be refused.
+What is verified, and what is not:
+
+- Verified on grid frames (EXP-004): frames at one camera position, and one real pan-and-zoom (pair 17, offset
+  (6, 2) from four pairs, consistent under composition and with a landmark read by eye).
+- Verified without grid lines, screen motion only (EXP-005): adjacent zoom steps register over most of the
+  zoom range, a direct zoom jump of about 2x registers at the middle and wide zooms (about 1.3–1.65x at the
+  closest registrable ones), and the two closest steps match nothing on plain ground. Same-zoom pan steps of
+  about 410–700 px registered with 36–67% of the search area in common; two pan steps were refused, at 28% and
+  at about 44% (cause unknown). At the widest
+  zoom, build mode draws the grid and `detect_grid` finds it, with little margin (coverage 0.601 against 0.6,
+  RMS 1.105 px against 1.2; the step is about 15.7 px).
+- Not verified: integer registration across a same-zoom pan, a zoom ladder or terrain on grid frames (the
+  EXP-005 pan, ladder and pan-over frames have no grid lines), chained offsets around a closed loop, and a
+  sub-cell nudge. Matches concentrate on buildings and industry badges; water and plain ground give few.
+- Camera rotation: the user reports the game has none (pan by right-drag or the arrow keys, zoom with the
+  wheel). `canonicalise` and the `axes-disagree` check still refuse a rotated lattice, as a safety check.
 
 ### State and mapping
 

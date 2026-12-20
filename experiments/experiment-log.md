@@ -512,3 +512,214 @@ was not in the foreground:
      is in view.
   5. **Camera rotation,** only if the game has it: the Controls list below "Signal placing mode" (an EXP-001 gap)
      would say. If it exists, a before and after pair; calibration refuses a rotated lattice today.
+
+---
+
+## 🔭 EXP-005 — Calibration end to end: pan, zoom ladder and terrain
+
+- **Status:** Done, with a capture gap. 32 of the 33 frames show no grid lines, so board calibration placed one
+  frame and refused the rest, correctly. What could be measured without grid lines (screen motion between
+  frames) is below. The pan, ladder and terrain sequences need capturing again in a build mode (follow-up).
+- **Date:** 2026-12-20. Frames captured 06:15:07–06:17:43 UTC (17:15–17:17 local, UTC+11) with `tvw-recon
+  hotkey`. Analysis offline: no input was sent to the game and nothing was captured.
+- **Game version:** Steam build 16681853 (sidecars). In-game version unknown.
+- **Level / scenario:** the night-time level of EXP-003/EXP-004 by its landmarks ("HOLLYWOOD", "San Fernando",
+  "Las Vegas", "Long Beach" labels; inference). The HUD date reads January 1915 in the pan frames, May 1915 in
+  the build-mode frames and July 1915 in the pan-over frames, so game time ran between the sequences.
+- **Environment:** 1440 x 1080 client area, Windows 11 Pro 10.0.26300, 100% scaling (sidecars). Python 3.12.16,
+  numpy 2.5.5, OpenCV 5.1.0 (opencv-python-headless), solver 0.1.0, default `GridDetectionConfig` and
+  `CalibrationConfig`.
+- **Question / hypothesis:** (1) Does calibration place a same-zoom pan, close the loop back to the start, and
+  register a sub-cell nudge and a step of more than half a screen? (2) Along a zoom ladder at one spot: which
+  steps show a grid, at what pitch, which adjacent steps register, and what is the widest zoom jump that still
+  registers directly? (3) Are grid lines drawn at the widest view in build mode, and does detection work there?
+  (4) Over hills, water and dense buildings: how many inliers, what residuals, any parallax?
+- **Setup:** 33 frames in the git-ignored `experiments/recon/2026-12-20/`, each with a sidecar: `pan-001..006`
+  (intended: a same-zoom pan in quarter-screen steps out and back, with one sub-cell nudge and one step over half a
+  screen), `zoom_ladder-001..020` (intended: one frame per zoom step, no panning), `build_mode-001..002`
+  (intended: the widest view in build mode) and `pan_over-001..005` (intended: pans over hills, water and dense
+  buildings). Camera controls, **user-reported**: no camera rotation; pan by right-click drag or the arrow keys;
+  zoom with the scroll wheel. Eight frames are committed in [evidence/exp-005](evidence/exp-005/index.md).
+- **Procedure:**
+  1. Baseline, code unchanged: `detect_grid` on every frame, and `tvw-detect calibrate` on all 33, once with
+     `--reference build_mode-002` and once with the default (first frame listed).
+  2. Looked at 2x crops of all 33 frames for the thin grid lines with dark crossing marks (EXP-003).
+  3. Screen motion, which needs no grid lines: registration's first stage (ORB, ratio test, seeded RANSAC, the
+     `min_matches` 30 and `min_inliers` 80 gates; now callable as `screen_motion`) for every pair within each
+     sequence (15 pan, 190 ladder, 10 pan-over, 1 build-mode pair) and for pairs across sequences. Per pair: a
+     similarity fit on the inliers for the scale and where the frame centre moves, the share of frame a's search
+     area that lands inside frame b's ("overlap"), and the median inlier residual under the homography.
+  4. Scratch only, not in the module: build_mode-002's lattice carried down the ladder by chaining the adjacent
+     screen homographies, for an estimated pitch per step, and compared with the lattice carried by each direct
+     pair that registers. Triangle checks: a chain of two pairs against the direct pair.
+  5. Ground tint: high-passed grey at lattice-cell centres correlated with the checker sign (−1)^(u+v).
+- **Observed result:**
+
+  **Grid lines are drawn in one frame of 33.** By eye only `build_mode-002` shows the thin lines with crossing
+  marks. The other 32 show only a faint diamond tint on the ground (below), not lines. `build_mode-001` is the
+  same camera position as `build_mode-002` (screen motion: 2776 inliers, identity to 0.01 px) without the lines or
+  the build-mode shading of hills, so it was taken before build mode showed or in another mode (unknown).
+  `detect_grid` agrees with the eye on all 33: found only in `build_mode-002`; every refusal has at most 32
+  matched points against `min_points` 100, as in EXP-003 (at most 34).
+
+  **Calibration:** both `tvw-detect calibrate` runs place `build_mode-002` as the reference (offset (0, 0), board
+  region u 0–84, v 0–90) and refuse the other 32 with `grid-not-found` (exit 2). So none of the four questions
+  about integer registration could be answered on these frames. Nothing was loosened to make them pass.
+
+  **Per frame** ("next" is the screen motion to the next frame of the sequence; "pitch" is the cell step at the
+  frame centre, measured from the lines for `build_mode-002` and, for the ladder, estimated by carrying that
+  lattice down the chain of screen homographies, step 4; an estimate, not a measurement):
+
+  | Frame | Grid lines by eye | `detect_grid` | Calibration | Next: result (matches / inliers) | Pitch (px) |
+  |---|---|---|---|---|---|
+  | pan-001 | no | not found: points 13 < 100 | grid-not-found | passes (658 / 477) | — |
+  | pan-002 | no | not found: points 12 < 100 | grid-not-found | passes (373 / 207) | — |
+  | pan-003 | no | not found: points 21 < 100 | grid-not-found | passes (532 / 339) | — |
+  | pan-004 | no | not found: points 25 < 100 | grid-not-found | passes (387 / 205) | — |
+  | pan-005 | no | not found: points 13 < 100 | grid-not-found | refused: too-few-inliers (82 / 41) | — |
+  | pan-006 | no | not found: points 13 < 100 | grid-not-found | — | — |
+  | zoom_ladder-001 | no | not found: points 19 < 100 | grid-not-found | refused: too-few-matches (2) | — |
+  | zoom_ladder-002 | no | not found: points 28 < 100 | grid-not-found | refused: too-few-matches (1) | — |
+  | zoom_ladder-003 | no | not found: points 27 < 100 | grid-not-found | passes (139 / 123) | 88.2 |
+  | zoom_ladder-004 | no | not found: points 31 < 100 | grid-not-found | passes (230 / 217) | 69.1 |
+  | zoom_ladder-005 | no | not found: points 28 < 100 | grid-not-found | passes (596 / 568) | 56.5 |
+  | zoom_ladder-006 | no | not found: points 22 < 100 | grid-not-found | passes (1203 / 999) | 48.1 |
+  | zoom_ladder-007 | no | not found: points 19 < 100 | grid-not-found | passes (1457 / 1180) | 41.9 |
+  | zoom_ladder-008 | no | not found: points 20 < 100 | grid-not-found | passes (1332 / 1099) | 37.0 |
+  | zoom_ladder-009 | no | not found: points 19 < 100 | grid-not-found | passes (1615 / 1381) | 33.1 |
+  | zoom_ladder-010 | no | not found: points 5 < 100 | grid-not-found | passes (1584 / 1399) | 29.9 |
+  | zoom_ladder-011 | no | not found: points 7 < 100 | grid-not-found | passes (1765 / 1625) | 27.3 |
+  | zoom_ladder-012 | no | not found: points 7 < 100 | grid-not-found | passes (1726 / 1616) | 25.0 |
+  | zoom_ladder-013 | no | not found: points 32 < 100 | grid-not-found | passes (1762 / 1654) | 23.2 |
+  | zoom_ladder-014 | no | not found: points 5 < 100 | grid-not-found | passes (1618 / 1536) | 21.5 |
+  | zoom_ladder-015 | no | not found: points 15 < 100 | grid-not-found | passes (1821 / 1717) | 20.1 |
+  | zoom_ladder-016 | no | not found: points 27 < 100 | grid-not-found | passes (1873 / 1787) | 18.9 |
+  | zoom_ladder-017 | no | not found: points 25 < 100 | grid-not-found | passes (1850 / 1751) | 17.8 |
+  | zoom_ladder-018 | no | not found: points 10 < 100 | grid-not-found | passes (1946 / 1836) | 16.8 |
+  | zoom_ladder-019 | no | not found: points 19 < 100 | grid-not-found | passes (2217 / 2111) | 15.9 |
+  | zoom_ladder-020 | no | not found: points 7 < 100 | grid-not-found | — (to build_mode-002: 988 / 918) | 15.7 |
+  | build_mode-001 | no | not found: points 23 < 100 | grid-not-found | passes (2799 / 2776), identity | — |
+  | build_mode-002 | **yes** | **found** 2748 pts, RMS 1.105, inl 0.80, cov 0.601, contrast 0.73 | **reference** | — | 15.7 (measured) |
+  | pan_over-001 | no | not found: points 18 < 100 | grid-not-found | passes (317 / 170) | — |
+  | pan_over-002 | no | not found: lattice growth reached 6 points | grid-not-found | passes (278 / 128) | — |
+  | pan_over-003 | no | not found: lattice growth reached 7 points | grid-not-found | refused: too-few-inliers (69 / 42) | — |
+  | pan_over-004 | no | not found: points 26 < 100 | grid-not-found | passes (716 / 450) | — |
+  | pan_over-005 | no | not found: points 13 < 100 | grid-not-found | — | — |
+
+  **The pan is not a loop, and has no nudge.** Steps, by screen motion (overlap is the share of the search area
+  in common; scale and centre move from a closed-form least-squares similarity fit on the inliers):
+
+  | Pair | Result | Matches | Inliers | Inlier ratio | Median residual (px) | Overlap | Scale | Centre moves (px) |
+  |---|---|---|---|---|---|---|---|---|
+  | pan-001 → pan-002 | passes | 658 | 477 | 0.72 | 1.34 | 0.67 | 0.977 | (−412, −22) |
+  | pan-002 → pan-003 | passes | 373 | 207 | 0.55 | 1.25 | 0.58 | 0.999 | (−592, +16) |
+  | pan-003 → pan-004 | passes | 532 | 339 | 0.64 | 1.28 | 0.50 | 1.001 | (−681, +115) |
+  | pan-004 → pan-005 | passes | 387 | 205 | 0.53 | 1.48 | 0.36 | 1.067 | (+389, +448) |
+  | pan-005 → pan-006 | refused: too-few-inliers | 82 | 41 | — | — | — | — | — |
+  | pan-001 → pan-006 | refused: too-few-matches | 22 | — | — | — | — | — | — |
+
+  - The steps are 410–690 px, not quarter-screen (360 px) on average, and the smallest is 412 px: there is no
+    sub-cell nudge in the set. The scene moves left three times, then down-right; `pan-006` shares no ground with
+    `pan-001` (22 matches), so there is no return frame and no loop to close.
+  - The largest step that registers is `pan-003 → pan-004`: 691 px, 47% of the frame width, half the search area
+    in common, 339 inliers. `pan-005 → pan-006` was refused with 41 inliers, though its unaccepted homography
+    puts the overlap at about 44%. Why is not known (a zoom change between the two would be one cause; not
+    checked). So overlap alone does not predict a refusal.
+  - Scale between neighbours is 0.98–1.00 for the sideways steps and 1.07 for the step down (a view moved down
+    a perspective board sees larger cells; inference), so the pan held its zoom as far as `pan-005`. Against the
+    widest zoom, `pan-001` is at 1.55x and `pan-002` at 1.58x (`zoom_ladder-020` → pan, 158 and 155 inliers), and
+    `pan-001 → pan_over-005` gives 0.635 (1/1.57): a pitch of about 24–25 px at the pan's zoom (estimate).
+
+  **Zoom ladder.** `zoom_ladder-001` is the closest zoom and `-020` the widest; the screen centre stays within
+  2 px between neighbours, so the camera did not pan. Lattice pitch from 88.2 px (step 3) to 15.7 px (step 20),
+  5.6x over 17 steps; each step zooms out by 1.02x (wide end) to 1.28x (close end). `zoom_ladder-020` is the
+  same zoom as `build_mode-002` (scale 0.996, 918 inliers) and `pan_over-005` (0.997, 1731 inliers). The
+  pan-over frames are at that zoom too (0.99–1.10 against `build_mode-002`, the spread following how far the
+  view moved up or down the screen).
+  - Steps 1 and 2 (closest, plain ground, almost no features) matched nothing: 0–2 matches against any frame.
+    Every adjacent pair from step 3 to step 20 registers, with 123–2111 inliers and inlier ratios 0.81–0.95.
+  - Widest direct jump that registers, per start, with the pitch ratio: step 3 → 4 (1.28x), 4 → 7 (1.65x),
+    5 → 11 (2.07x), 6 → 14 (2.24x), 7 → 16 (2.22x), 8 → 17 (2.08x), 9 → 20 (2.11x; 93 inliers against the gate of
+    80); every start from step 9 reaches step 20. Registrable jumps are contiguous (no gaps). So a direct zoom jump
+    of about 2x registers at the middle and wide zooms, and needs an intermediate frame beyond that; at the close
+    end, where ground is plain, the limit is 1.3–1.65x.
+  - Of the 190 ladder pairs, 102 register directly. Carrying a lattice by screen homographies is not precise:
+    for the 85 non-adjacent pairs that register
+    directly, the lattice carried by the chain and the one carried by the direct pair differ by a median of
+    0.3–23 px over the frame, a 95th percentile of 0.06–1.9 cells, worse for pairs that span close zooms.
+
+  **Build mode at the widest view: the lines are drawn and detected, with little margin.** `build_mode-002` is at
+  the widest zoom and the grid is found with 2748 points, 89 and 80 lines per family, RMS 1.105 px (limit 1.2),
+  inlier ratio 0.80 (0.7), coverage 0.601 (0.6) and contrast 0.73 (0.6). Axes +38.9° and −39.6° (canonical).
+  Step 15.7 px at the frame centre. Predicted crossings sit on the marks and on the stair-step cell edges of the
+  hills, by eye (3x crops). A slightly harder frame at this zoom may well fail coverage or RMS: watch for it.
+  So the lines are not suppressed at this zoom; why pair 13's wide `grid-on` frame (EXP-003) had none is not
+  known.
+
+  **Terrain (pan-over).** Same screen-motion measurements:
+
+  | Pair | Result | Matches | Inliers | Inlier ratio | Median residual (px) | Overlap | Scale | Centre moves (px) |
+  |---|---|---|---|---|---|---|---|---|
+  | pan_over-001 → 002 (water, dark-blue area) | passes | 317 | 170 | 0.54 | 1.42 | 0.40 | 1.024 | (−622, +126) |
+  | pan_over-002 → 003 | passes | 278 | 128 | 0.46 | 1.20 | 0.40 | 1.101 | (−24, +551) |
+  | pan_over-003 → 004 | refused: too-few-inliers | 69 | 42 | — | — | 0.28 | — | — |
+  | pan_over-004 → 005 (hills, buildings) | passes | 716 | 450 | 0.63 | 1.72 | 0.54 | 0.932 | (+196, −360) |
+  | build_mode-002 → pan_over-003 | passes | 299 | 171 | 0.57 | 1.16 | 0.44 | 1.007 | (−664, +6) |
+  | build_mode-002 → pan_over-004 | passes | 488 | 362 | 0.74 | 1.39 | 0.57 | 1.082 | (+112, +325) |
+  | build_mode-002 → pan_over-005 | passes | 700 | 519 | 0.74 | 1.38 | 0.72 | 0.986 | (+306, −62) |
+
+  (The overlap of the refused pair comes from its unaccepted 42-inlier homography.)
+  - Where the matches are, by eye on `pan_over-001 → 002`: on the industries and their resource badges, and on
+    buildings; the sea and the large dark-blue area give almost none. Water and plain ground carry few features.
+  - Inlier ratio: 0.99 for one camera position, 0.81–0.95 for adjacent zoom steps, 0.46–0.74 for pans. Median
+    inlier residual: 0.01 px for one camera position, 0.9–1.6 px for the zoom pairs checked, 1.2–1.7 px for pans.
+    Features on buildings, badges and hill tops are not on the ground plane, so under a pan they move unlike the
+    ground (parallax; inference). The RANSAC threshold (3 px) admits them, which is why registration votes per
+    match and uses medians (EXP-004).
+  - **Screen homographies are only locally right under a pan.** Triangle checks (chain of two pairs against the
+    direct pair, on the direct pair's inliers that the middle frame also sees): `build_mode-002 → zoom_ladder-020
+    → pan_over-005` closes to a median of 0.66 px (95th percentile 1.89 px), `zoom_ladder-009 → 015 → 020` to
+    1.03 px (2.02 px), `pan_over-004 → build_mode-002 → pan_over-005` to 1.38 px (14.5 px), but
+    `build_mode-002 → pan_over-005 → pan_over-004` to 13.1 px (49.5 px) and `zoom_ladder-020 → pan-001 →
+    pan_over-005` to 2.3 px (113 px). Registration does not depend on this (each match is mapped through each
+    frame's own lattice), but it rules out carrying a lattice into a frame without grid lines by screen motion.
+
+  **A faint per-cell checker on the ground, outside build mode too.** With `build_mode-002`'s lattice, the
+  high-passed grey at cell centres correlates with (−1)^(u+v) by +0.14 in `build_mode-002` and +0.13 in
+  `build_mode-001` (no lines), against −0.05 to +0.04 at crossings and edge midpoints and at most 0.045 for
+  2-, 3- and 4-cell checkers. Carried down the ladder, the correlation rises from +0.11 (step 20) to +0.54
+  (step 3). So the diamond tint seen in every frame looks like a checker of single lattice cells. Weak evidence
+  (a correlation, not a measured pattern); it might let the lattice be found outside build mode. Not tested.
+
+  **What did not work, or needed a fix:**
+  - No threshold or algorithm was changed: the evidence shows a capture gap, not a defect in detection or
+    registration. Every refusal above is the configured behaviour.
+  - Code change, behaviour-neutral: registration's first stage is now a public function, `screen_motion`, so
+    frames without grid lines can be measured with the same thresholds; `register` calls it. The existing tests
+    and the EXP-004 numbers are unchanged.
+  - Measuring scale and centre move took three tries. The homography's Jacobian at the frame centre misled for
+    pans (0.68 for `pan-002 → pan-003`, whose inliers lie in a narrow band, y 292–424). OpenCV's
+    `estimateAffinePartial2D` runs its own unseeded RANSAC: it gave 0.970 for `pan-001 → pan-002` on Windows and
+    1.042 in CI on Linux, and 1.22x against 1.57x for two pan frames at the same zoom. A first scratch formula
+    for the centre move also had a sign error. The tables use a closed-form least-squares similarity over the
+    inliers, which is deterministic and gives consistent pan zooms (1.55x, 1.58x, 1/0.635).
+- **Screenshots / artefacts:** [evidence/exp-005](evidence/exp-005/index.md): eight frames with sidecars and a
+  crop image of board labels carried by screen motion. Scratch scripts were not kept; the numbers are reproducible
+  with `detect_grid`, `tvw-detect calibrate` and `screen_motion` on the frames named.
+- **Conclusion:** calibration behaved as designed on this session: it placed the one frame with grid lines and
+  refused the 32 without, so it is still not verified across a same-zoom pan, a zoom ladder or terrain. Without
+  grid lines the overlap can still be measured: pans registered at 36–67% overlap and were refused at 28% (and
+once at about 44%, cause unknown); adjacent zoom
+  steps register except at the two closest; a direct zoom jump of about 2x registers at middle and wide zooms;
+  and build mode does draw the grid at the widest zoom, where detection passes narrowly. Camera rotation is
+  closed by the user's report (none); `canonicalise` keeps refusing a rotated lattice as a safety check.
+- **Follow-up:** capture again, **in a build mode with the grid lines visible in every frame** (check one frame
+  at 2x before going on), labels as before:
+  1. Same-zoom pan loop at a middle zoom (pitch about 25–35 px): 4–6 steps of about a quarter screen, back to the
+     exact starting view, one nudge well under a cell (a few pixels; right-drag, since an arrow-key step may be
+     larger), and one step over half a screen. Keep the zoom fixed.
+  2. Zoom ladder at one spot, every step from closest to widest, with some buildings in view at the close end
+     (steps 1–2 here matched nothing on plain ground).
+  3. Pans over water, hills and dense buildings in build mode, overlapping by about half a screen.
+  4. Optional: the same view in and out of build mode at a close zoom, to test whether the per-cell tint gives
+     the lattice without build mode.

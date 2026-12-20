@@ -1,8 +1,11 @@
-# Architecture Decision Records
+[← Back to README](../README.md)
 
-Record important decisions here. Each decision should include context, options, decision, consequences and the evidence behind it.
+# 🧭 Decisions
 
-## ADR-001 — Separate perception, planning and control
+Architecture decision records. Record important decisions here. Each decision should include context, options,
+decision, consequences and the evidence behind it.
+
+## 🧱 ADR-001 — Separate perception, planning and control
 
 **Status:** Proposed
 
@@ -12,17 +15,18 @@ Record important decisions here. Each decision should include context, options, 
 
 **Consequences:** More initial structure, but easier offline testing, model replacement and fault isolation.
 
-## ADR-002 — Deterministic baseline before deep learning
+## 📏 ADR-002 — Deterministic baseline before deep learning
 
 **Status:** Proposed
 
-**Context:** Railway network planning is likely to contain graph and optimisation problems, while perception may benefit from ML.
+**Context:** Railway network planning is likely to contain graph and optimisation problems, while perception may
+benefit from ML.
 
 **Decision:** Establish classical CV and deterministic planning baselines before training neural networks.
 
 **Consequences:** Faster early progress and measurable evidence for where ML adds value.
 
-## ADR-003 — Closed-loop execution
+## 🔁 ADR-003 — Closed-loop execution
 
 **Status:** Proposed
 
@@ -32,7 +36,7 @@ Record important decisions here. Each decision should include context, options, 
 
 **Consequences:** Slower than blind macro playback, but substantially more robust and diagnosable.
 
-## Future decisions to record
+## 📝 Future decisions to record
 
 - Window capture and input backend.
 - CV/OCR stack.

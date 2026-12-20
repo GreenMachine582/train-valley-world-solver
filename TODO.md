@@ -13,12 +13,11 @@ Open work, by phase. The list between the markers below is generated from [tasks
 
 Done when one representative level can be described manually, the core UI states and a minimal action vocabulary are documented, and unknown mechanics are clearly listed.
 
-- [ ] **(you)** Record game version, platform, resolution and display settings
 - [ ] **(you)** Capture screenshots of menus, a representative level and results
-- [ ] **(you)** Identify board geometry, UI elements and objective information
 - [ ] **(you)** Manually test the available actions and document their effects
 - [ ] **(you)** Determine pause, action cost, undo and failure behaviour
 - [ ] **(any)** Write a small evidence-backed game mechanics reference
+- [ ] **(you)** Capture the screens and states EXP-001 missed
 
 ## Phase 1: Capture and perception baseline
 
@@ -26,7 +25,7 @@ Done when one representative level can be described manually, the core UI states
 
 Done when repeated captures produce stable geometry, a static level can be represented as structured data, and detection errors can be inspected and measured.
 
-- [ ] **(any)** Implement window discovery and screenshot capture
+- [ ] **(you)** Cut release 0.1.0
 - [ ] **(any)** Calibrate board-to-screen coordinate transforms
 - [ ] **(any)** Detect board bounds and candidate grid or positions
 - [ ] **(any)** Prototype OpenCV-based object and tile detection

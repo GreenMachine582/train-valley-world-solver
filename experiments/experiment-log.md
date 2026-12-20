@@ -607,32 +607,35 @@ was not in the foreground:
   | pan_over-005 | no | not found: points 13 < 100 | grid-not-found | — | — |
 
   **The pan is not a loop, and has no nudge.** Steps, by screen motion (overlap is the share of the search area
-  in common; scale and centre move from a similarity fit on the inliers):
+  in common; scale and centre move from a closed-form least-squares similarity fit on the inliers):
 
   | Pair | Result | Matches | Inliers | Inlier ratio | Median residual (px) | Overlap | Scale | Centre moves (px) |
   |---|---|---|---|---|---|---|---|---|
-  | pan-001 → pan-002 | passes | 658 | 477 | 0.72 | 1.34 | 0.67 | 0.970 | (−412, −25) |
-  | pan-002 → pan-003 | passes | 373 | 207 | 0.55 | 1.25 | 0.58 | 0.979 | (−584, +16) |
-  | pan-003 → pan-004 | passes | 532 | 339 | 0.64 | 1.28 | 0.50 | 1.011 | (−686, +119) |
-  | pan-004 → pan-005 | passes | 387 | 205 | 0.53 | 1.48 | 0.36 | 1.021 | (+366, +450) |
+  | pan-001 → pan-002 | passes | 658 | 477 | 0.72 | 1.34 | 0.67 | 0.977 | (−412, −22) |
+  | pan-002 → pan-003 | passes | 373 | 207 | 0.55 | 1.25 | 0.58 | 0.999 | (−592, +16) |
+  | pan-003 → pan-004 | passes | 532 | 339 | 0.64 | 1.28 | 0.50 | 1.001 | (−681, +115) |
+  | pan-004 → pan-005 | passes | 387 | 205 | 0.53 | 1.48 | 0.36 | 1.067 | (+389, +448) |
   | pan-005 → pan-006 | refused: too-few-inliers | 82 | 41 | — | — | — | — | — |
   | pan-001 → pan-006 | refused: too-few-matches | 22 | — | — | — | — | — | — |
 
-  - The steps are 410–700 px, not quarter-screen (360 px) on average, and the smallest is 412 px: there is no
+  - The steps are 410–690 px, not quarter-screen (360 px) on average, and the smallest is 412 px: there is no
     sub-cell nudge in the set. The scene moves left three times, then down-right; `pan-006` shares no ground with
     `pan-001` (22 matches), so there is no return frame and no loop to close.
-  - The largest step that registers is `pan-003 → pan-004`: 696 px, 48% of the frame width, half the search area
+  - The largest step that registers is `pan-003 → pan-004`: 691 px, 47% of the frame width, half the search area
     in common, 339 inliers. `pan-005 → pan-006` was refused with 41 inliers, though its unaccepted homography
     puts the overlap at about 44%. Why is not known (a zoom change between the two would be one cause; not
     checked). So overlap alone does not predict a refusal.
-  - Scale stays within 0.97–1.02 between neighbours, so the pan held its zoom as far as `pan-005`. Scale
-    estimates against the wide frames disagree (pan-001 at 1.22x and pan-002 at 1.57x `zoom_ladder-020`, though
-    they are about the same zoom), so the pans' zoom is not pinned down (see the triangle checks below).
+  - Scale between neighbours is 0.98–1.00 for the sideways steps and 1.07 for the step down (a view moved down
+    a perspective board sees larger cells; inference), so the pan held its zoom as far as `pan-005`. Against the
+    widest zoom, `pan-001` is at 1.55x and `pan-002` at 1.58x (`zoom_ladder-020` → pan, 158 and 155 inliers), and
+    `pan-001 → pan_over-005` gives 0.635 (1/1.57): a pitch of about 24–25 px at the pan's zoom (estimate).
 
   **Zoom ladder.** `zoom_ladder-001` is the closest zoom and `-020` the widest; the screen centre stays within
   2 px between neighbours, so the camera did not pan. Lattice pitch from 88.2 px (step 3) to 15.7 px (step 20),
   5.6x over 17 steps; each step zooms out by 1.02x (wide end) to 1.28x (close end). `zoom_ladder-020` is the
-  same zoom as `build_mode-002` (scale 1.004, 918 inliers) and `pan_over-005` (0.995, 1731 inliers).
+  same zoom as `build_mode-002` (scale 0.996, 918 inliers) and `pan_over-005` (0.997, 1731 inliers). The
+  pan-over frames are at that zoom too (0.99–1.10 against `build_mode-002`, the spread following how far the
+  view moved up or down the screen).
   - Steps 1 and 2 (closest, plain ground, almost no features) matched nothing: 0–2 matches against any frame.
     Every adjacent pair from step 3 to step 20 registers, with 123–2111 inliers and inlier ratios 0.81–0.95.
   - Widest direct jump that registers, per start, with the pitch ratio: step 3 → 4 (1.28x), 4 → 7 (1.65x),
@@ -657,13 +660,13 @@ was not in the foreground:
 
   | Pair | Result | Matches | Inliers | Inlier ratio | Median residual (px) | Overlap | Scale | Centre moves (px) |
   |---|---|---|---|---|---|---|---|---|
-  | pan_over-001 → 002 (water, dark-blue area) | passes | 317 | 170 | 0.54 | 1.42 | 0.40 | 0.982 | (−598, +108) |
-  | pan_over-002 → 003 | passes | 278 | 128 | 0.46 | 1.20 | 0.40 | 1.000 | (−49, +518) |
+  | pan_over-001 → 002 (water, dark-blue area) | passes | 317 | 170 | 0.54 | 1.42 | 0.40 | 1.024 | (−622, +126) |
+  | pan_over-002 → 003 | passes | 278 | 128 | 0.46 | 1.20 | 0.40 | 1.101 | (−24, +551) |
   | pan_over-003 → 004 | refused: too-few-inliers | 69 | 42 | — | — | 0.28 | — | — |
-  | pan_over-004 → 005 (hills, buildings) | passes | 716 | 450 | 0.63 | 1.72 | 0.54 | 0.924 | (+198, −354) |
-  | build_mode-002 → pan_over-003 | passes | 299 | 171 | 0.57 | 1.16 | 0.44 | 1.061 | (−687, +6) |
-  | build_mode-002 → pan_over-004 | passes | 488 | 362 | 0.74 | 1.39 | 0.57 | 1.062 | (+108, +329) |
-  | build_mode-002 → pan_over-005 | passes | 700 | 519 | 0.74 | 1.38 | 0.72 | 1.003 | (+304, −55) |
+  | pan_over-004 → 005 (hills, buildings) | passes | 716 | 450 | 0.63 | 1.72 | 0.54 | 0.932 | (+196, −360) |
+  | build_mode-002 → pan_over-003 | passes | 299 | 171 | 0.57 | 1.16 | 0.44 | 1.007 | (−664, +6) |
+  | build_mode-002 → pan_over-004 | passes | 488 | 362 | 0.74 | 1.39 | 0.57 | 1.082 | (+112, +325) |
+  | build_mode-002 → pan_over-005 | passes | 700 | 519 | 0.74 | 1.38 | 0.72 | 0.986 | (+306, −62) |
 
   (The overlap of the refused pair comes from its unaccepted 42-inlier homography.)
   - Where the matches are, by eye on `pan_over-001 → 002`: on the industries and their resource badges, and on
@@ -694,11 +697,12 @@ was not in the foreground:
   - Code change, behaviour-neutral: registration's first stage is now a public function, `screen_motion`, so
     frames without grid lines can be measured with the same thresholds; `register` calls it. The existing tests
     and the EXP-004 numbers are unchanged.
-  - A first scratch estimate of the centre move had a sign error in the similarity's rotation term (it gave
-    (−340, −25) for `pan-001 → pan-002`); the evidence test caught it, and the tables use the corrected values.
-    A first estimate of the scale from the homography's Jacobian at the frame centre was also misleading for
-    pans (0.68 for `pan-002 → pan-003`, whose inliers lie in a narrow band, y 292–424); the tables use the
-    similarity fit.
+  - Measuring scale and centre move took three tries. The homography's Jacobian at the frame centre misled for
+    pans (0.68 for `pan-002 → pan-003`, whose inliers lie in a narrow band, y 292–424). OpenCV's
+    `estimateAffinePartial2D` runs its own unseeded RANSAC: it gave 0.970 for `pan-001 → pan-002` on Windows and
+    1.042 in CI on Linux, and 1.22x against 1.57x for two pan frames at the same zoom. A first scratch formula
+    for the centre move also had a sign error. The tables use a closed-form least-squares similarity over the
+    inliers, which is deterministic and gives consistent pan zooms (1.55x, 1.58x, 1/0.635).
 - **Screenshots / artefacts:** [evidence/exp-005](evidence/exp-005/index.md): eight frames with sidecars and a
   crop image of board labels carried by screen motion. Scratch scripts were not kept; the numbers are reproducible
   with `detect_grid`, `tvw-detect calibrate` and `screen_motion` on the frames named.

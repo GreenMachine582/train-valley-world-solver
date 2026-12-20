@@ -12,7 +12,6 @@ from __future__ import annotations
 from functools import cache
 from pathlib import Path
 
-import cv2
 import numpy as np
 import pytest
 
@@ -70,10 +69,15 @@ def _found(a: str, b: str) -> ScreenMotion:
 
 
 def _scale_and_shift(m: ScreenMotion) -> tuple[float, tuple[float, float]]:
-    """Similarity fit on the inliers: scale, and where the frame centre moves."""
-    s, _ = cv2.estimateAffinePartial2D(m.points_a, m.points_b)
-    c = s @ np.array([720.0, 540.0, 1.0])
-    return float(np.hypot(s[0, 0], s[1, 0])), (float(c[0] - 720.0), float(c[1] - 540.0))
+    """Least-squares similarity on the inliers (closed form, deterministic): its scale, and
+    where it moves the frame centre."""
+    za = m.points_a[:, 0] + 1j * m.points_a[:, 1]
+    zb = m.points_b[:, 0] + 1j * m.points_b[:, 1]
+    ca, cb = za - za.mean(), zb - zb.mean()
+    a = np.sum(np.conj(ca) * cb) / np.sum(np.abs(ca) ** 2)
+    centre = 720.0 + 540.0j
+    move = a * (centre - za.mean()) + zb.mean() - centre
+    return float(abs(a)), (float(move.real), float(move.imag))
 
 
 # --- grid lines ---------------------------------------------------------------------------
@@ -162,10 +166,11 @@ def test_cross_zoom_triangle_closes() -> None:
 
 
 def test_pan_frame_registers_to_the_wide_view_but_not_to_build_mode() -> None:
-    """pan-001 (a closer zoom) against the widest views: two pass, one is refused (EXP-005:
-    158, 204 and 60 inliers). The pan homographies are only locally right (parallax), so no
-    zoom ratio is asserted."""
-    assert _found("zoom-ladder-020", "pan-001").inliers >= 80
-    assert _found("pan-001", "pan-over-005").inliers >= 80
+    """pan-001 against the widest views: two pass, one is refused (EXP-005: 158, 204 and 60
+    inliers). Both that pass put pan-001 at about 1.55x the widest zoom (1.553 and 1/0.635)."""
+    scale, _ = _scale_and_shift(_found("zoom-ladder-020", "pan-001"))
+    assert 1.45 < scale < 1.65
+    scale, _ = _scale_and_shift(_found("pan-001", "pan-over-005"))
+    assert 0.59 < scale < 0.69
     r = _motion("build-mode-002", "pan-001")
     assert isinstance(r, RegistrationFailed) and r.reason == "too-few-inliers", r

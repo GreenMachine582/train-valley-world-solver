@@ -135,7 +135,8 @@ per frame) and overlays with board (u, v) labels:
 ```
 
 It exits 0 when every frame is placed and 2 when some are not, listing them. Frames must show the grid lines and
-overlap the reference or the last frame placed. Details: [EXP-004](experiments/experiment-log.md#-exp-004--board-calibration-across-camera-moves)
+overlap the reference or the last frame placed. Frames that failed to register are retried once others are
+placed (`--no-retry` turns this off). Details: [EXP-004](experiments/experiment-log.md#-exp-004--board-calibration-across-camera-moves)
 and [architecture.md](docs/architecture.md#board-calibration-implemented).
 
 ## 📚 Docs

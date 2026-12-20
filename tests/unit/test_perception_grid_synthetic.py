@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from grid_synth import (
@@ -17,6 +19,7 @@ from grid_synth import (
 )
 
 from tvw_solver.perception import GridModel, GridNotFound, cell_at, cell_polygon, detect_grid
+from tvw_solver.perception.grid import _acceptance, neighbour_coverage
 
 H = true_homography()
 CFG = synth_config()
@@ -115,3 +118,48 @@ def test_detection_is_deterministic() -> None:
     a = detect_grid(frame, config=CFG)
     b = detect_grid(frame, config=CFG)
     assert a.to_dict() == b.to_dict()
+
+
+# --- acceptance: neighbour coverage and step ratio (EXP-006) -------------------------------
+
+
+def _box(u1: int, v1: int) -> np.ndarray:
+    gu, gv = np.meshgrid(np.arange(u1 + 1), np.arange(v1 + 1))
+    return np.stack([gu.ravel(), gv.ravel()], axis=1)
+
+
+def test_neighbour_coverage_of_a_full_lattice_is_one() -> None:
+    uv = _box(20, 15)
+    assert neighbour_coverage(uv, np.ones(len(uv), dtype=bool), 4) == 1.0
+
+
+def test_neighbour_coverage_ignores_an_occluded_patch() -> None:
+    box = _box(30, 30)
+    hole = (box[:, 0] >= 8) & (box[:, 0] <= 22) & (box[:, 1] >= 8) & (box[:, 1] <= 22)
+    uv = box[~hole]
+    hull_coverage = len(uv) / len(box)  # the patch is inside the region: hull coverage drops
+    assert hull_coverage < 0.8
+    assert neighbour_coverage(uv, np.ones(len(box), dtype=bool), 4) > 0.95
+
+
+@pytest.mark.parametrize("scale", [(2, 1), (1, 2), (2, 2)])
+def test_neighbour_coverage_of_a_half_step_lattice_is_zero(scale: tuple[int, int]) -> None:
+    uv = _box(20, 15) * np.array(scale)  # true crossings indexed at half the step
+    n = (20 * scale[0] + 1) * (15 * scale[1] + 1)
+    assert neighbour_coverage(uv, np.ones(n, dtype=bool), 4) == 0.0
+
+
+def test_detected_lattice_reports_neighbour_coverage_and_a_square_step() -> None:
+    r = _assert_recovers(detect_grid(grid_frame(Scene(seed=2), occlude=0.3), config=CFG))
+    assert r.confidence.neighbour_coverage > 0.9
+    assert 1.0 <= r.confidence.step_ratio < 1.1
+
+
+def test_a_basis_that_mixes_the_families_is_refused() -> None:
+    r = detect_grid(grid_frame(Scene(seed=0)), config=CFG)
+    assert isinstance(r, GridModel)
+    sheared = replace(r.confidence, step_ratio=1.54)  # (u + v, v): EXP-006, pan-004
+    assert _acceptance(sheared, CFG) == (
+        "step ratio 1.54 > 1.25: the basis mixes the line families"
+    )
+    assert _acceptance(r.confidence, CFG) is None

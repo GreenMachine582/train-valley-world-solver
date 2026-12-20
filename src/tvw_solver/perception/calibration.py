@@ -17,8 +17,10 @@ has the evidence):
 3. `BoardCalibration` anchors the board frame to a reference frame: board (u, v) are the
    reference's canonical lattice coordinates. Each added frame is detected, canonicalised and
    registered against the reference, or failing that against the last frame that calibrated,
-   and gets its own board-to-screen homography. The whole session saves to a JSON calibration
-   profile; nothing is hard-coded.
+   and gets its own board-to-screen homography. `retry_failed` tries the frames whose
+   registration failed again once others are placed, so a frame can be reached through a chain
+   of frames added after it (EXP-006). The whole session saves to a JSON calibration profile;
+   nothing is hard-coded.
 
 Board coordinates are this solver's own: nothing here says which cell is which in the game's
 terms, and a camera rotation (never observed) would be refused, not modelled.
@@ -29,6 +31,7 @@ from __future__ import annotations
 import json
 import logging
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -848,6 +851,52 @@ class BoardCalibration:
         return self._fail(
             CalibrationFailed(fid, spath, "registration-failed", detail, attempts=tuple(attempts))
         )
+
+    def retry_failed(
+        self, images: Mapping[str, filters.ImageLike], max_passes: int = 10
+    ) -> list[FrameCalibration]:
+        """Try the frames whose registration failed again, until a pass places none.
+
+        Anchors are still the reference and the last frame placed, so each newly placed frame
+        opens a path for the next: a zoom ladder added close end first, after a wide reference,
+        is placed from its wide end down (EXP-006). ``images`` maps frame ids to their images;
+        failures without an image, and those that are not ``registration-failed`` (no grid
+        lines, ambiguous axes), are not retried. A frame that is placed loses its old failure
+        record; one that fails again keeps only its latest attempts. Returns the frames placed.
+        """
+        placed: list[FrameCalibration] = []
+        for n in range(1, max_passes + 1):
+            pending = [
+                f
+                for f in self.failures
+                if f.reason == "registration-failed" and f.frame_id in images
+            ]
+            progress = 0
+            for failure in pending:
+                self.failures.remove(failure)
+                result = self.add_frame(
+                    images[failure.frame_id],
+                    frame_id=failure.frame_id,
+                    path=None if failure.path is None else Path(failure.path),
+                )
+                if isinstance(result, FrameCalibration):
+                    placed.append(result)
+                    progress += 1
+            log.info(
+                "calibration retry pass %d: %d of %d placed",
+                n,
+                progress,
+                len(pending),
+                extra={
+                    "event": "calibration_retry_pass",
+                    "pass": n,
+                    "placed": progress,
+                    "pending": len(pending),
+                },
+            )
+            if not progress:
+                break
+        return placed
 
     def _frame(
         self,

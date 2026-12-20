@@ -99,10 +99,12 @@ def board_frames(tmp_path: Path) -> dict[str, Path]:
         "a": base_view(),
         "b": panned(base_view(), 3.6, -2.3),
         "c": zoomed(base_view(), 1.25),
+        "far": panned(base_view(), 14.0, 0.0),  # little overlap with a: reached through mid
+        "mid": panned(base_view(), 7.0, 0.0),
     }
     paths = {k: tmp_path / f"{k}.png" for k in views}
     for k, h in views.items():
-        save_rgb(paths[k], board_frame(tex, h, noise_seed=ord(k)))
+        save_rgb(paths[k], board_frame(tex, h, noise_seed=sum(map(ord, k))))
     paths["plain"] = tmp_path / "plain.png"
     save_rgb(paths["plain"], board_frame(tex, base_view(), line_contrast=0, crossing_contrast=0))
     paths["cfg"] = tmp_path / "cfg.json"
@@ -178,6 +180,28 @@ def test_calibrate_stops_when_the_explicit_reference_fails(
     assert code == EXIT_NOT_FOUND
     summary = json.loads(capsys.readouterr().out)
     assert summary["calibrated"] == [] and summary["not_attempted"] == ["a", "b"]
+
+
+def test_calibrate_retries_a_frame_reached_through_a_later_one(
+    board_frames: dict[str, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "o"
+    assert _calibrate(board_frames, ["a", "far", "mid"], out) == EXIT_FOUND
+    summary = json.loads(capsys.readouterr().out)
+    placed = {f["frame_id"]: f for f in summary["calibrated"]}
+    assert list(placed) == ["a", "mid", "far"] and summary["failed"] == []
+    assert placed["far"]["registered_against"] == "mid"
+    assert (out / "far.board-overlay.png").stat().st_size > 0
+
+
+def test_calibrate_no_retry_leaves_the_failure(
+    board_frames: dict[str, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = _calibrate(board_frames, ["a", "far", "mid"], tmp_path / "o", "--no-retry")
+    assert code == EXIT_NOT_FOUND
+    summary = json.loads(capsys.readouterr().out)
+    assert [f["frame_id"] for f in summary["failed"]] == ["far"]
+    assert summary["failed"][0]["reason"] == "registration-failed"
 
 
 def test_calibrate_missing_frame_is_an_error(board_frames: dict[str, Path], tmp_path: Path) -> None:

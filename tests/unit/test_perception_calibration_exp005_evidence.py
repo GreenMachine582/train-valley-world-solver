@@ -87,7 +87,8 @@ def test_build_mode_at_the_widest_view_shows_a_grid() -> None:
     m = detect_grid(_frame("build-mode-002"))
     assert isinstance(m, GridModel), m.to_dict()
     assert canonicalise(m) is m
-    # EXP-005: 2748 points, coverage 0.601 (limit 0.6), RMS 1.105 px (limit 1.2): little margin.
+    # EXP-005: 2748 points, hull coverage 0.601 (then gated at 0.6), RMS 1.105 px (limit 1.2).
+    # EXP-006 gates neighbour coverage instead (0.89 on this frame); the RMS margin stays thin.
     assert m.confidence.points > 2000
     h = np.asarray(m.homography)
     q = lattice.apply_homography(np.linalg.inv(h), np.array([[720.0, 540.0]]))[0]

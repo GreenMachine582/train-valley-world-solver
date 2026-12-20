@@ -1,7 +1,8 @@
 """Overlay rendering and JSON output for a grid detection (the first step of annotated captures).
 
 `render_overlay` draws the fitted lattice and the board region on a copy of the frame, and
-`render_board_overlay` the same in board coordinates with (u, v) labels. The drawing itself is
+`render_board_overlay` the same in board coordinates with (u, v) labels, and
+`render_cell_overlay` each classified cell's class and confidence. The drawing itself is
 OpenCV (``cv2.line``/``cv2.polylines``/``cv2.putText``); the geometry comes from the model.
 """
 
@@ -14,9 +15,11 @@ from typing import Any
 
 import cv2
 import numpy as np
+from numpy.typing import NDArray
 
 from tvw_solver.perception import filters, lattice
 from tvw_solver.perception.calibration import FrameCalibration
+from tvw_solver.perception.cells import UNKNOWN, CellClassification
 from tvw_solver.perception.models import GridModel, GridNotFound
 
 LATTICE_RGB = (0, 255, 255)
@@ -122,6 +125,72 @@ def render_board_overlay(
                 out, text, org, cv2.FONT_HERSHEY_SIMPLEX, LABEL_SCALE, LABEL_RGB, 1, cv2.LINE_AA
             )
     return out
+
+
+# Cell classes: colour and the short tag written in large cells.
+CELL_STYLE: dict[str, tuple[tuple[int, int, int], str]] = {
+    "plain-ground": ((80, 220, 80), "G"),
+    "padlock-tile": ((60, 140, 255), "P"),
+    "red-tile": ((255, 60, 60), "R"),
+    "dark-terrain": ((170, 80, 255), "D"),
+    "object": ((255, 170, 0), "O"),
+    UNKNOWN: ((200, 200, 200), "?"),
+}
+CELL_TEXT_MIN_PX = 28.0  # cells smaller than this on screen get no text
+
+
+def render_cell_overlay(
+    image: filters.RgbArray, result: CellClassification, alpha: float = 0.35
+) -> filters.RgbArray:
+    """A copy of ``image`` with each classified cell tinted by its class (unknown: outline only)
+    and, where the cell is large enough, a tag and the confidence ("O 0.82"). A legend is drawn
+    in the top-left corner."""
+    out = np.ascontiguousarray(image.copy())
+    layer = out.copy()
+    polys = []
+    for o in result.observations:
+        colour, _ = CELL_STYLE.get(o.label, CELL_STYLE[UNKNOWN])
+        poly = np.round(np.asarray(o.polygon)).astype(np.int32).reshape(-1, 1, 2)
+        polys.append((o, poly, colour))
+        if o.label != UNKNOWN:
+            cv2.fillPoly(layer, [poly], colour, cv2.LINE_AA)
+    out = np.ascontiguousarray(cv2.addWeighted(layer, alpha, out, 1.0 - alpha, 0.0))
+    for o, poly, colour in polys:
+        cv2.polylines(out, [poly], True, colour, 1, cv2.LINE_AA)
+        p = np.asarray(o.polygon, dtype=np.float64)
+        size = float(np.sqrt(abs(_shoelace(p))))
+        if size < CELL_TEXT_MIN_PX:
+            continue
+        _, tag = CELL_STYLE.get(o.label, CELL_STYLE[UNKNOWN])
+        text = f"{tag} {o.confidence:.2f}"
+        centre = p.mean(axis=0)
+        (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.35, 1)
+        org = (int(round(centre[0] - tw / 2)), int(round(centre[1] + th / 2)))
+        cv2.putText(out, text, org, cv2.FONT_HERSHEY_SIMPLEX, 0.35, (0, 0, 0), 3, cv2.LINE_AA)
+        cv2.putText(out, text, org, cv2.FONT_HERSHEY_SIMPLEX, 0.35, colour, 1, cv2.LINE_AA)
+    _legend(out)
+    return out
+
+
+def _shoelace(p: NDArray[np.float64]) -> float:
+    x, y = p[:, 0], p[:, 1]
+    return 0.5 * float((x * np.roll(y, -1)).sum() - (y * np.roll(x, -1)).sum())
+
+
+def _legend(out: filters.RgbArray) -> None:
+    x, y = 110, 90
+    cv2.rectangle(out, (x - 6, y - 14), (x + 150, y + 16 * len(CELL_STYLE) - 6), (0, 0, 0), -1)
+    for i, (name, (colour, tag)) in enumerate(CELL_STYLE.items()):
+        cv2.putText(
+            out,
+            f"{tag} {name}",
+            (x, y + 16 * i),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.4,
+            colour,
+            1,
+            cv2.LINE_AA,
+        )
 
 
 @dataclass(frozen=True)

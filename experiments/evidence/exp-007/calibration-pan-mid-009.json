@@ -1,0 +1,187 @@
+{
+  "kind": "tvw-board-calibration",
+  "schema": 1,
+  "solver_version": "0.1.0",
+  "board": {
+    "reference": "pan-mid-009",
+    "last_good": "pan-mid-009",
+    "definition": "board (u, v) are the reference frame's canonical lattice coordinates: +u down-right, +v up-right on screen; board_to_screen maps (u, v, 1) to frame pixels"
+  },
+  "config": {
+    "min_axis_margin_deg": 10.0,
+    "margin_top": 80,
+    "margin_bottom": 80,
+    "margin_left": 100,
+    "margin_right": 100,
+    "orb_features": 4000,
+    "orb_scale_factor": 1.2,
+    "orb_levels": 8,
+    "orb_fast_threshold": 10,
+    "ratio_test": 0.75,
+    "ransac_threshold_px": 3.0,
+    "ransac_iterations": 5000,
+    "ransac_confidence": 0.999,
+    "random_seed": 0,
+    "min_matches": 30,
+    "min_inliers": 80,
+    "snap_tolerance_cells": 0.25,
+    "min_supporting": 80,
+    "min_vote_ratio": 5.0,
+    "min_margin_cells": 0.25,
+    "max_residual_cells": 0.15,
+    "max_axis_error": 0.1
+  },
+  "grid_config": {
+    "margin_top": 80,
+    "margin_bottom": 80,
+    "margin_left": 100,
+    "margin_right": 100,
+    "max_shift_px": 3.0,
+    "align_min_shift_px": 0.25,
+    "min_alignment_response": 0.3,
+    "ridge_sigma": 1.0,
+    "family_tolerance_deg": 12.0,
+    "along_line_length": 7,
+    "orientation_weight_percentile": 90.0,
+    "min_family_separation_deg": 30.0,
+    "nms_radius": 5,
+    "candidate_rel_threshold": 0.15,
+    "max_candidates": 6000,
+    "min_spacing_px": 10.0,
+    "max_spacing_px": 120.0,
+    "match_tolerance": 0.25,
+    "ransac_threshold_px": 2.0,
+    "ransac_iterations": 500,
+    "refine_iterations": 4,
+    "parity_ratio": 0.85,
+    "random_seed": 0,
+    "min_points": 100,
+    "min_lines_per_family": 4,
+    "min_inlier_ratio": 0.7,
+    "max_rms_px": 1.2,
+    "min_coverage": 0.0,
+    "min_neighbour_coverage": 0.6,
+    "coverage_neighbours": 4,
+    "max_step_ratio": 1.25,
+    "max_axis_angle_error_deg": 6.0,
+    "min_line_contrast": 0.6
+  },
+  "frames": [
+    {
+      "frame_id": "pan-mid-009",
+      "path": "experiments/evidence/exp-007/pan-mid-009.png",
+      "content_hash": "sha256:247428731cbdd41510c45ce967f37f2d9c4e35c7f99abeb232bff200cfc0dd04",
+      "width": 1440,
+      "height": 1080,
+      "board_to_screen": [
+        [
+          20.774638803079455,
+          25.43150183169705,
+          590.6776182238918
+        ],
+        [
+          17.128419962086003,
+          -17.088022194043617,
+          249.3189649984473
+        ],
+        [
+          -0.0032288234551159523,
+          0.003268037213785979,
+          1.0
+        ]
+      ],
+      "lattice_homography": [
+        [
+          20.774638803079455,
+          25.43150183169705,
+          590.6776182238918
+        ],
+        [
+          17.128419962086003,
+          -17.088022194043617,
+          249.3189649984473
+        ],
+        [
+          -0.0032288234551159523,
+          0.003268037213785979,
+          1.0
+        ]
+      ],
+      "offset": [
+        0,
+        0
+      ],
+      "region": [
+        [
+          613.31,
+          267.57
+        ],
+        [
+          661.72,
+          194.13
+        ],
+        [
+          729.74,
+          142.26
+        ],
+        [
+          930.64,
+          93.12
+        ],
+        [
+          975.41,
+          93.04
+        ],
+        [
+          1334.05,
+          93.17
+        ],
+        [
+          1338.13,
+          127.07
+        ],
+        [
+          1329.15,
+          249.8
+        ],
+        [
+          997.02,
+          531.9
+        ],
+        [
+          973.27,
+          551.75
+        ],
+        [
+          898.43,
+          492.68
+        ],
+        [
+          849.2,
+          453.83
+        ],
+        [
+          729.31,
+          359.18
+        ]
+      ],
+      "region_lattice": [
+        0,
+        16,
+        0,
+        21
+      ],
+      "region_board": [
+        0,
+        16,
+        0,
+        21
+      ],
+      "registered_against": null,
+      "registration": null,
+      "grid_points": 200,
+      "grid_rms_px": 0.351
+    }
+  ],
+  "failures": []
+}

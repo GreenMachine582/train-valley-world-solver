@@ -212,3 +212,104 @@ def test_calibrate_missing_frame_is_an_error(board_frames: dict[str, Path], tmp_
 
 def test_calibrate_usage_error() -> None:
     assert main(["calibrate"]) == EXIT_USAGE
+
+
+# --- cells --------------------------------------------------------------------------------
+
+EXP007 = Path(__file__).resolve().parents[2] / "experiments" / "evidence" / "exp-007"
+CELL_MARGINS = {"margin_top": 8, "margin_bottom": 8, "margin_left": 8, "margin_right": 8}
+
+
+def test_cells_on_a_frame_alone_writes_observations_and_overlay(
+    board_frames: dict[str, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ccfg = tmp_path / "cells.json"
+    ccfg.write_text(json.dumps(CELL_MARGINS), encoding="utf-8")
+    out = tmp_path / "out"
+    code = main(
+        [
+            "cells",
+            str(board_frames["a"]),
+            "--config",
+            str(board_frames["cfg"]),
+            "--calibration-config",
+            str(board_frames["ccfg"]),
+            "--cell-config",
+            str(ccfg),
+            "--out",
+            str(out),
+        ]
+    )
+    assert code == EXIT_FOUND
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["calibrated"] is True and printed["cells"] > 0
+    assert printed["provenance"]["calibration"]["method"] == "frame-alone"
+    saved = json.loads((out / "a.cells.json").read_text(encoding="utf-8"))
+    assert saved["kind"] == "tvw-cell-observations"
+    assert len(saved["observations"]) == printed["cells"]
+    assert {"u", "v", "label", "confidence", "polygon"} <= set(saved["observations"][0])
+    assert saved["provenance"]["detector_version"] and saved["provenance"]["model_id"]
+    assert (out / "a.cells-overlay.png").stat().st_size > 0
+
+
+def test_cells_without_a_grid_exits_2(
+    board_frames: dict[str, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out"
+    code = main(
+        [
+            "cells",
+            str(board_frames["plain"]),
+            "--config",
+            str(board_frames["cfg"]),
+            "--out",
+            str(out),
+        ]
+    )
+    assert code == EXIT_NOT_FOUND
+    assert json.loads(capsys.readouterr().out)["reason"] == "grid-not-found"
+    assert not (out / "plain.cells.json").exists()
+
+
+def test_cells_bad_input_and_usage(tmp_path: Path) -> None:
+    assert main(["cells", str(tmp_path / "nope.png"), "--out", str(tmp_path)]) == EXIT_ERROR
+    assert main(["cells"]) == EXIT_USAGE
+    bad = tmp_path / "c.json"
+    bad.write_text(json.dumps({"typo": 1}), encoding="utf-8")
+    assert main(["cells-eval", str(bad), "--cell-config", str(bad)]) == EXIT_ERROR
+
+
+@pytest.mark.skipif(not (EXP007 / "labels").is_dir(), reason="EXP-007 evidence not present")
+def test_cells_with_profile_fit_and_eval_on_evidence(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(EXP007.parents[2])  # label and profile paths are repository-relative
+    rel = Path("experiments/evidence/exp-007")
+    code = main(
+        [
+            "cells",
+            str(rel / "zoom-ladder-009.png"),
+            "--calibration",
+            str(rel / "calibration-session.json"),
+            "--out",
+            str(tmp_path),
+        ]
+    )
+    assert code == EXIT_FOUND
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["provenance"]["calibration"]["matched_by"] == "content-hash"
+    assert printed["frame_id"] == "zoom-ladder-009"
+    labels = sorted(str(p) for p in (rel / "labels").glob("*.json"))
+    model = tmp_path / "m.json"
+    assert main(["cells-fit", *labels, "--out", str(model)]) == EXIT_FOUND
+    fitted = json.loads(capsys.readouterr().out)
+    assert fitted["classes"]["plain-ground"] > 0
+    assert main(["cells-eval", *labels, "--model", str(model)]) == EXIT_FOUND
+    report = json.loads(capsys.readouterr().out)
+    assert set(report["per_frame"]) == {
+        "pan-mid-003",
+        "pan-mid-009",
+        "zoom-ladder-009",
+        "zoom-ladder-020",
+    }
+    assert report["overall"]["cells"] == 1280

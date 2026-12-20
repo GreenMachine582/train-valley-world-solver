@@ -3,6 +3,9 @@
     tvw-detect grid <image> [--reference <grid-off>] [--config file.json] [--out DIR]
     tvw-detect calibrate <frames...> [--reference F] [--config file.json]
                          [--calibration-config file.json] [--no-retry] [--out DIR]
+    tvw-detect cells <image> [--calibration profile.json] [--model M] [--cell-config C] [--out DIR]
+    tvw-detect cells-fit <labels...> [--split train] [--root DIR] [--out model.json]
+    tvw-detect cells-eval <labels...> [--split test] [--root DIR] [--model M]
 
 ``grid`` prints the grid model, or the refusal, as JSON on stdout. Writes ``<stem>.grid.json``
 (the same JSON plus the raw frame's path) and, when found, ``<stem>.grid-overlay.png`` into
@@ -15,6 +18,20 @@ frame listed), then retries the frames whose registration failed until a pass pl
 ``<stem>.board-overlay.png`` with board (u, v) labels per calibrated frame into ``--out``, and
 prints a summary as JSON. Exit codes: 0 all frames calibrated, 2 some failed (listed on stderr),
 1 bad input, 64 usage.
+
+``cells`` classifies every board cell of a frame by appearance (EXP-007): the frame is placed
+in a calibration profile's board frame (``--calibration``; the frame is looked up by content hash,
+else registered against the profile's anchors) or, without one, calibrated on its own. Writes
+``<stem>.cells.json`` (every observation with its confidence and provenance) and
+``<stem>.cells-overlay.png`` into ``--out`` and prints a summary as JSON. Exit codes: 0
+classified, 2 the frame did not calibrate (grid not found or registration refused), 1 bad input,
+64 usage.
+
+``cells-fit`` fits a cell model on label files (``--split``, default train) and writes it
+(``--out``, default ``cell_model.json`` in the current folder). ``cells-eval`` measures a model
+on label files (``--split``, default test) and prints per-class precision, recall, the unknown
+rate and the confusion matrix, overall and per frame. Paths inside label files are relative to
+``--root`` (default: the current folder). Exit codes: 0 done, 1 bad input, 64 usage.
 
 Never writes next to the input frames.
 """
@@ -37,8 +54,21 @@ from tvw_solver.perception import (
     GridModel,
     detect_grid,
 )
-from tvw_solver.perception.filters import load_rgb, save_rgb
-from tvw_solver.perception.overlay import render_board_overlay, write_result
+from tvw_solver.perception.cell_labels import (
+    evaluate,
+    fit_from_labels,
+    labelled_features,
+    load_labels,
+    predict_labelled,
+)
+from tvw_solver.perception.cells import (
+    CellClassifierConfig,
+    CellModel,
+    classify_cells,
+    default_model,
+)
+from tvw_solver.perception.filters import content_hash, load_rgb, save_rgb
+from tvw_solver.perception.overlay import render_board_overlay, render_cell_overlay, write_result
 
 EXIT_FOUND = 0
 EXIT_ERROR = 1
@@ -85,6 +115,47 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument(
         "--out", type=Path, default=DEFAULT_OUT, help=f"output folder (default {DEFAULT_OUT})"
     )
+    k = sub.add_parser("cells", help="classify the board cells of a frame by appearance")
+    k.add_argument("image", type=Path, help="frame showing the grid lines (PNG)")
+    k.add_argument(
+        "--calibration",
+        type=Path,
+        help="calibration profile to place the frame in (default: calibrate the frame alone)",
+    )
+    k.add_argument("--config", type=Path, help="JSON object of GridDetectionConfig overrides")
+    k.add_argument(
+        "--calibration-config", type=Path, help="JSON object of CalibrationConfig overrides"
+    )
+    k.add_argument("--cell-config", type=Path, help="JSON object of CellClassifierConfig overrides")
+    k.add_argument("--model", type=Path, help="cell model JSON (default: the packaged model)")
+    k.add_argument(
+        "--out", type=Path, default=DEFAULT_OUT, help=f"output folder (default {DEFAULT_OUT})"
+    )
+    for name, split, what in (
+        ("cells-fit", "train", "fit a cell model on label files"),
+        ("cells-eval", "test", "measure a cell model on label files"),
+    ):
+        e = sub.add_parser(name, help=what)
+        e.add_argument("labels", type=Path, nargs="+", help="label files (tvw-cell-labels JSON)")
+        e.add_argument(
+            "--split",
+            default=split,
+            help=f"use only files of this split (default {split}; 'all' for every file)",
+        )
+        e.add_argument(
+            "--root", type=Path, default=Path(), help="folder the label paths are relative to"
+        )
+        e.add_argument(
+            "--cell-config", type=Path, help="JSON object of CellClassifierConfig overrides"
+        )
+        if name == "cells-fit":
+            e.add_argument(
+                "--out", type=Path, default=Path("cell_model.json"), help="model file to write"
+            )
+        else:
+            e.add_argument(
+                "--model", type=Path, help="cell model JSON (default: the packaged model)"
+            )
     return parser
 
 
@@ -105,6 +176,106 @@ def load_calibration_config(path: Path | None) -> CalibrationConfig:
     if path is None:
         return CalibrationConfig()
     return CalibrationConfig.from_dict(_read_object(path))
+
+
+def load_cell_config(path: Path | None) -> CellClassifierConfig:
+    if path is None:
+        return CellClassifierConfig()
+    return CellClassifierConfig.from_dict(_read_object(path))
+
+
+def _run_cells(args: argparse.Namespace) -> int:
+    cell_cfg = load_cell_config(args.cell_config)
+    model = default_model() if args.model is None else CellModel.load(args.model)
+    image = load_rgb(args.image)
+    if args.calibration is None:
+        cal = BoardCalibration(
+            load_calibration_config(args.calibration_config), load_config(args.config)
+        )
+        calibration_ref: dict[str, Any] = {"profile": None, "method": "frame-alone"}
+    else:
+        cal = BoardCalibration.load(args.calibration)
+        calibration_ref = {"profile": str(args.calibration), "method": "profile"}
+    digest = content_hash(image)
+    frame = next((f for f in cal.frames.values() if f.content_hash == digest), None)
+    if frame is None:
+        result = cal.add_frame(image, frame_id=args.image.stem, path=args.image)
+        if not isinstance(result, FrameCalibration):
+            print(json.dumps({"calibrated": False, **result.to_dict()}, indent=2))
+            print(f"tvw-detect: {args.image}: {result.reason}: {result.detail}", file=sys.stderr)
+            return EXIT_NOT_FOUND
+        frame = result
+    else:
+        calibration_ref["matched_by"] = "content-hash"
+    out = classify_cells(
+        image, frame, model, cell_cfg, calibration_ref=calibration_ref, image_path=args.image
+    )
+    args.out.mkdir(parents=True, exist_ok=True)
+    json_path = args.out / f"{args.image.stem}.cells.json"
+    overlay_path = args.out / f"{args.image.stem}.cells-overlay.png"
+    payload = out.to_dict()
+    payload["raw_frame"] = str(args.image)
+    payload["overlay"] = overlay_path.name
+    json_path.write_text(json.dumps(payload, indent=1) + "\n", encoding="utf-8")
+    save_rgb(overlay_path, render_cell_overlay(image, out))
+    summary = {
+        "calibrated": True,
+        "frame_id": frame.frame_id,
+        "cells": len(out.observations),
+        "counts": out.counts,
+        "provenance": out.provenance.to_dict(),
+        "artefacts": {"json": str(json_path), "overlay": str(overlay_path)},
+    }
+    print(json.dumps(summary, indent=2))
+    return EXIT_FOUND
+
+
+def _label_files(args: argparse.Namespace) -> list[Any]:
+    files = [load_labels(p) for p in args.labels]
+    chosen = [f for f in files if args.split == "all" or f.split == args.split]
+    if not chosen:
+        raise ValueError(f"no label files of split {args.split!r}")
+    return chosen
+
+
+def _run_cells_fit(args: argparse.Namespace) -> int:
+    cfg = load_cell_config(args.cell_config)
+    model = fit_from_labels(_label_files(args), args.root, cfg)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    model.save(args.out)
+    print(
+        json.dumps(
+            {
+                "model": str(args.out),
+                "model_id": model.model_id,
+                "classes": {c.name: c.count for c in model.classes},
+                "trained_on": list(model.trained_on),
+            },
+            indent=2,
+        )
+    )
+    return EXIT_FOUND
+
+
+def _run_cells_eval(args: argparse.Namespace) -> int:
+    cfg = load_cell_config(args.cell_config)
+    model = default_model() if args.model is None else CellModel.load(args.model)
+    data = labelled_features(_label_files(args), args.root, cfg)
+    rows = predict_labelled(data, model, cfg)
+    per_frame = {
+        d.label_file.frame_id: evaluate(
+            (c.cls, p) for lf, c, p in rows if lf.frame_id == d.label_file.frame_id
+        ).to_dict()
+        for d in data
+    }
+    report = {
+        "model_id": model.model_id,
+        "config": cfg.to_dict(),
+        "overall": evaluate((c.cls, p) for _, c, p in rows).to_dict(),
+        "per_frame": per_frame,
+    }
+    print(json.dumps(report, indent=2))
+    return EXIT_FOUND
 
 
 def _run_grid(args: argparse.Namespace) -> int:
@@ -213,6 +384,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "calibrate":
             return _run_calibrate(args)
+        if args.command == "cells":
+            return _run_cells(args)
+        if args.command == "cells-fit":
+            return _run_cells_fit(args)
+        if args.command == "cells-eval":
+            return _run_cells_eval(args)
         return _run_grid(args)
     except (OSError, ValueError) as exc:
         print(f"tvw-detect: error: {exc}", file=sys.stderr)

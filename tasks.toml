@@ -115,6 +115,12 @@ placement, the main menu and level select, the in-game version, and what mode th
 For board-calibration, also a pan and zoom sequence: grid-on frames while panning in small steps (well
 under a screen each), then zooming in and out one notch at a time, holding the camera still for each
 frame. Label grid frames by build mode (e.g. `--labels grid-off,grid-on-track`).
+
+Progress: the pan and zoom sequence is captured locally (2026-12-20 06:15-06:17: `pan`, `zoom_ladder`,
+`build_mode`, `pan_over`); calibration-end-to-end writes it up as EXP-005. User-reported camera
+controls: no rotation; pan by right-click drag or the arrow keys; zoom with the scroll wheel. Still
+missing: results screens, a train delivering, bridges and signals, a refused placement, the main menu,
+level select and the in-game version.
 """
 acceptance = [
   "Each listed screen or state has a frame referenced from an experiment log entry, or is recorded as not reachable",
@@ -178,8 +184,25 @@ title = "Calibrate board-to-screen coordinate transforms"
 type = "feat"
 phase = "p1-perception"
 depends_on = ["record-test-environment", "identify-board-and-ui", "window-capture"]
+status = "done"
 acceptance = [
   "Board-to-screen transforms are derived from calibration, not hard-coded, and covered by tests on saved frames",
+]
+
+[[tasks]]
+id = "calibration-end-to-end"
+title = "Test board calibration end to end on the pan and zoom sequence"
+type = "feat"
+phase = "p1-perception"
+depends_on = ["board-calibration"]
+summary = """
+Run `tvw-detect calibrate` on the 2026-12-20 06:15 capture session (same-zoom pan loop, zoom ladder,
+widest view in build mode, pans over hills, water and buildings), write it up as EXP-005, and fix only
+what the evidence shows is broken.
+"""
+acceptance = [
+  "`tvw-detect calibrate` is run on the pan, zoom ladder and pan-over sequences, with per-frame results in EXP-005",
+  "Every refusal is explained",
 ]
 
 [[tasks]]

@@ -63,6 +63,25 @@ class TestFindWindow:
         )
         assert _find(system) is None
 
+    def test_minimised_cloaked_window_is_found_and_refused_as_minimised(self) -> None:
+        # Seen on Windows 11: a minimised game window reported as cloaked, at -32000,-32000.
+        offscreen = Rect(-32000, -32000, -31840, -31972)
+        raw = raw_window(
+            "Game", cloaked=True, minimised=True, rect=offscreen, client_rect=offscreen
+        )
+        info = _find(FakeWindowSystem(windows=[raw]))
+        assert info is not None
+        assert info.minimised
+        grabber = FakeGrabber()
+        with pytest.raises(WindowMinimisedError):
+            capture_frame(info, grabber=grabber)
+        assert grabber.requests == []
+
+    def test_cloaked_window_not_minimised_still_skipped(self) -> None:
+        # E.g. on another virtual desktop: not on this screen, so not a candidate.
+        raw = raw_window("Game", cloaked=True, minimised=False)
+        assert _find(FakeWindowSystem(windows=[raw])) is None
+
     def test_ambiguous_matches_raise(self) -> None:
         system = FakeWindowSystem(
             windows=[raw_window("Game one", hwnd=1), raw_window("Game two", hwnd=2)]

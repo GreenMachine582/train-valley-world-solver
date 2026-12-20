@@ -1,4 +1,5 @@
-"""Image filters for grid detection. Every OpenCV call in the perception package lives here.
+"""Image filters for grid detection and frame registration. Every OpenCV call in the perception
+package lives here (drawing apart, which is in `overlay.py`).
 
 Images are numpy arrays: RGB ``uint8`` of shape (h, w, 3) as read, and ``float32`` grey
 levels (0..255) of shape (h, w) for processing.
@@ -8,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+from typing import Any
 
 import cv2
 import numpy as np
@@ -15,6 +17,7 @@ from numpy.typing import NDArray
 
 FloatImage = NDArray[np.float32]
 RgbArray = NDArray[np.uint8]
+ImageLike = NDArray[Any]  # RGB uint8 (h, w, 3) or grey (h, w)
 
 
 def load_rgb(path: Path) -> RgbArray:
@@ -125,3 +128,74 @@ def local_maxima(score: FloatImage, radius: int) -> NDArray[np.bool_]:
     kernel = np.ones((2 * radius + 1, 2 * radius + 1), np.uint8)
     dilated = cv2.dilate(score, kernel)
     return np.asarray((score >= dilated) & (score > 0), dtype=np.bool_)
+
+
+# --- feature matching (frame registration) ------------------------------------------------
+
+
+def orb_features(
+    gray: FloatImage,
+    mask: NDArray[np.bool_],
+    n_features: int,
+    scale_factor: float,
+    levels: int,
+    fast_threshold: int,
+) -> tuple[NDArray[np.float64], NDArray[np.uint8]]:
+    """ORB keypoints inside ``mask``: pixel positions (n, 2) and binary descriptors (n, 32)."""
+    img = np.clip(np.round(gray), 0, 255).astype(np.uint8)
+    orb = cv2.ORB.create(
+        nfeatures=n_features,
+        scaleFactor=scale_factor,
+        nlevels=levels,
+        fastThreshold=fast_threshold,
+    )
+    keypoints, descriptors = orb.detectAndCompute(img, mask.astype(np.uint8) * 255)
+    if descriptors is None or not keypoints:
+        return np.zeros((0, 2), np.float64), np.zeros((0, 32), np.uint8)
+    pts = np.array([k.pt for k in keypoints], dtype=np.float64)
+    return pts, np.asarray(descriptors, dtype=np.uint8)
+
+
+def match_descriptors(
+    a: NDArray[np.uint8], b: NDArray[np.uint8], ratio: float
+) -> NDArray[np.int64]:
+    """Index pairs (i in a, j in b) that pass Lowe's ratio test (Hamming distance).
+
+    A repeating texture gives each descriptor several near-equal matches, and the ratio test
+    drops them: that is what keeps a periodic pattern such as the grid's crossing marks from
+    voting for a wrong lattice offset.
+    """
+    if len(a) < 2 or len(b) < 2:
+        return np.zeros((0, 2), np.int64)
+    pairs = cv2.BFMatcher(cv2.NORM_HAMMING).knnMatch(a, b, k=2)
+    kept = [
+        (p[0].queryIdx, p[0].trainIdx)
+        for p in pairs
+        if len(p) == 2 and p[0].distance < ratio * p[1].distance
+    ]
+    return np.array(kept, dtype=np.int64).reshape(-1, 2)
+
+
+def ransac_homography(
+    src: NDArray[np.float64],
+    dst: NDArray[np.float64],
+    threshold_px: float,
+    iterations: int,
+    confidence: float,
+    seed: int,
+) -> tuple[NDArray[np.float64], NDArray[np.bool_]] | None:
+    """OpenCV RANSAC homography src -> dst, seeded so it repeats. None if no model was found."""
+    if len(src) < 4:
+        return None
+    cv2.setRNGSeed(seed)
+    h, inliers = cv2.findHomography(
+        src.astype(np.float64),
+        dst.astype(np.float64),
+        cv2.RANSAC,
+        threshold_px,
+        maxIters=iterations,
+        confidence=confidence,
+    )
+    if h is None or inliers is None:
+        return None
+    return np.asarray(h, dtype=np.float64), inliers.ravel().astype(bool)

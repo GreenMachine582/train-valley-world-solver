@@ -264,6 +264,59 @@ What is verified, and what is not:
 - Camera rotation: the user reports the game has none (pan by right-drag or the arrow keys, zoom with the
   wheel). `canonicalise` and the `axes-disagree` check still refuse a rotated lattice, as a safety check.
 
+#### Cell classification (implemented)
+
+`perception/cells.py` turns object and tile detection into per-cell classification on a calibrated frame. Evidence:
+[EXP-007](../experiments/experiment-log.md#-exp-007--cell-classification-on-the-calibrated-grid). Classical CV only:
+numpy and OpenCV (ADR-005), no new dependency.
+
+- Classes are named by appearance, not by game meaning: `plain-ground`, `padlock-tile`, `red-tile`, `dark-terrain`,
+  `object`, plus the output `unknown`. Deferred: hatched tiles, track (none in the frames), roads, water, clouds and
+  the resource badges. Label files mark such cells `other`, and the classifier should report them as unknown.
+- `candidate_cells(frame, config)`: board cells whose whole polygon lies inside the frame minus the HUD margins, and
+  that are at least `min_cell_px` across on screen.
+- `cell_patches` resamples each cell through the board-to-screen homography to a `patch_size` square, leaving out an
+  `inset` band at the edges (grid lines, neighbours). `patch_features` measures seven features (`FEATURES`): mean
+  L\*, a\*, b\*, the standard deviation of L\* and of chroma, the mean Sobel gradient of L\*, and the 10–90
+  percentile range of L\*.
+- `CellModel`: one diagonal Gaussian per class (means, standard deviations with a per-feature floor `std_floor`),
+  fitted by `fit_cell_model` on labelled cells. `trained_on` lists the label files and content hashes, and
+  `model_id` is a hash of the model. The packaged `cell_model.json` (`default_model()`) is the fit on the EXP-007
+  train split.
+- `classify_cells(image, frame, model, config) -> CellClassification`: per cell an observation with (u, v), `label`
+  (a class or `unknown`), `best_class`, `confidence` (posterior over the classes, tempered by `temperature`),
+  `distance` (squared standardised distance to the best class), the polygon, the features and `unknown_reason`
+  (`low-confidence` below `min_confidence`, `far-from-classes` beyond `max_distance`). Provenance: frame id, image
+  path and content hash (checked against the calibration), calibration reference (profile, offset, anchor),
+  detector version, model id, features, config, solver version. Logs `cells_classified`.
+- `CellClassifierConfig`: every threshold (`from_dict` refuses unknown keys). The margins are calibration data for
+  1440 x 1080. The decision thresholds were chosen by leave-one-frame-out on the train split only.
+- `cell_labels.py`: the label format (`tvw-cell-labels`, schema 1: frame id, image and content hash, calibration
+  profile and frame, split, labeller, review status, date, cells as {u, v, class} in board coordinates),
+  `fit_from_labels`, and `evaluate` (confusion matrix; per-class precision and recall, where an unknown prediction
+  is a miss for recall and not counted for precision; unknown rate; wrong rate).
+- `overlay.render_cell_overlay` tints each cell by class (unknown: outline only) and writes the tag and confidence
+  where a cell is at least 28 px across.
+
+`tvw-detect cells <image> [--calibration profile.json] [--config grid.json] [--calibration-config cal.json]
+[--cell-config cells.json] [--model model.json] [--out DIR]` finds the frame in the profile by content hash, else
+registers it against the profile's anchors. Without a profile it calibrates the frame alone, so board (u, v) is
+then that frame's own canonical lattice. It writes `<stem>.cells.json` and `<stem>.cells-overlay.png` and exits 0
+when classified, 2 when the frame did not calibrate, 1 on bad input and 64 on a usage error. `tvw-detect cells-fit
+<labels...> [--split train]` writes a model, and `tvw-detect cells-eval <labels...> [--split test] [--model M]`
+prints the measures overall and per frame. Paths in label files are relative to `--root` (default: the current
+folder).
+
+What is verified, and what is not (EXP-007):
+
+- On the held-out frames, `plain-ground` and `padlock-tile` are reliable (recall 0.99 and 0.96, precision 1.00 and
+  0.92). `object` is never confused with another class when it is claimed (precision 1.00), but is found in only
+  42% of object cells. `dark-terrain` is poor (recall 0.23, precision 0.20): dark hills, night-time buildings and a
+  dark ridge inside the padlock area look alike in these features.
+- Three of the four test frames see the same board area as the train frames at another zoom or position. Only
+  `pan-mid-009` is a separate area. The labels were made by an agent and are not reviewed.
+- One level, night-time lighting, one resolution. Nothing here says what a class means in the game.
+
 ### State and mapping
 
 Responsibilities:

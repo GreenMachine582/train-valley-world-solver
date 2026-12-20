@@ -1,0 +1,30 @@
+# repo-kit's config for this repo: the one input to everything rk generates or applies.
+# Written by hand for the adoption; it is yours from here on. Every key and its default:
+# https://github.com/GreenMachine582/repo-kit/blob/main/docs/configuration.md
+
+version = "0.9.0"                 # the one pin; change it with `rk upgrade`
+profile = "main-only"             # one trunk: `main` is the default branch and every PR's base
+
+[project]
+name = "train-valley-world-solver"
+release_type = "python"
+extra_files = [                   # release-please bumps this next to pyproject.toml
+  { path = "src/tvw_solver/__init__.py" },
+]
+
+[checks]
+# This repo's own CI jobs (.github/workflows/ci.yml) that the rulesets must require.
+required = ["test"]
+
+[worktree]
+# Run by `rk wt start` in each new worktree; `rk wt done` removes env_dirs.
+setup = ["uv venv", "uv pip install -e .[dev]"]
+env_dirs = [".venv"]
+
+[tasks]
+# Open work lives in tasks.toml; TODO.md holds its generated view (docs/tasks.md).
+render = "TODO.md"
+
+[plugin]
+# Files the next-task skill reads before it plans.
+read = ["AGENTS.md", "CLAUDE.md", "docs/architecture.md"]

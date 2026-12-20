@@ -26,7 +26,7 @@ Done when one representative level can be described manually, the core UI states
 Done when repeated captures produce stable geometry, a static level can be represented as structured data, and detection errors can be inspected and measured.
 
 - [ ] **(any)** Make the slow Steam lookup test fast
-- [ ] **(any)** Calibrate board-to-screen coordinate transforms
+- [ ] **(any)** Test board calibration end to end on the pan and zoom sequence
 - [ ] **(any)** Prototype OpenCV-based object and tile detection
 - [ ] **(any)** Add OCR only where text extraction is necessary
 - [ ] **(any)** Save annotated screenshots with confidence information

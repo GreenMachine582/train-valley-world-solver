@@ -106,6 +106,23 @@ use (`--capture-key`, `--quit-key`, e.g. `ctrl+alt+s`, `f9`). `--quiet` turns th
 Details are in [EXP-001](experiments/experiment-log.md#-exp-001--initial-reconnaissance) and
 [architecture.md](docs/architecture.md#capture).
 
+### 📐 Detecting the grid in a saved frame
+
+`tvw-detect` fits the build-mode grid lattice to a saved frame, offline. It prints the model (a homography from
+grid cells to pixels, the board region in view and the confidence measurements) or the reason it refused, and
+writes an overlay and the JSON into `experiments/annotations/`, which git ignores:
+
+```powershell
+.venv\Scripts\tvw-detect grid experiments\evidence\exp-002\pair-016-grid-on.png
+# or with a frame from the same camera position without the grid lines
+.venv\Scripts\tvw-detect grid experiments\evidence\exp-002\pair-016-grid-on.png --reference experiments\evidence\exp-002\pair-016-grid-off.png
+```
+
+It exits 0 when it finds the grid and 2 when it doesn't. The grid lines must be drawn in the frame (the game
+shows them in build modes); thresholds can be overridden with `--config file.json`. How it works and how well:
+[EXP-003](experiments/experiment-log.md#-exp-003--grid-characterisation-and-lattice-detection-on-saved-pairs)
+and [architecture.md](docs/architecture.md#perception).
+
 ## 📚 Docs
 
 | Doc | Covers |

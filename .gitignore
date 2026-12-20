@@ -17,6 +17,8 @@ checkpoints/
 *.log
 # Recon screenshots and sidecars from `tvw-recon capture`: local evidence, not source
 experiments/recon/
+# Annotated frames and grid models from `tvw-detect`: derived, regenerate them from the frames
+experiments/annotations/
 .DS_Store
 Thumbs.db
 

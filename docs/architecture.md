@@ -116,11 +116,59 @@ Responsibilities:
 - Read relevant text/UI values where feasible.
 - Return observations with confidence and provenance.
 
-Interface concept:
+Interface concept for the whole component (not built yet):
 
 - `perceive(frame: Frame) -> Observation`
 
 Keep classical CV, OCR and neural inference interchangeable behind this boundary.
+
+#### Grid detection (implemented)
+
+`src/tvw_solver/perception/` fits the grid the game draws in build modes. The evidence for every design choice
+is [EXP-003](../experiments/experiment-log.md#-exp-003--grid-characterisation-and-lattice-detection-on-saved-pairs);
+the image library is [ADR-005](decisions.md#-adr-005--image-processing-numpy-and-opencv-headless).
+
+Interface (`perception/__init__.py`):
+
+- `detect_grid(image, reference=None, config=None, *, image_path=None, reference_path=None)
+  -> GridModel | GridNotFound`. `image` is an RGB `uint8` (or grey) numpy array. Without `reference` the
+  method is `single-frame`; with one it is `pair-diff`: phase correlation first, refusing a weak peak
+  (`not-same-view`) or a shift above `max_shift_px` (`camera-moved`) and correcting a smaller one by
+  translation. Both polarities of the difference are tried, because capture labels do not say which frame has
+  the lines (EXP-003); `grid_frame` reports the one that did.
+- `cell_at(model, x, y) -> (u, v)`, `grid_coordinates(model, x, y) -> (u, v)` (continuous) and
+  `cell_polygon(model, u, v) -> four (x, y) corners` in the order (u, v), (u+1, v), (u+1, v+1), (u, v+1).
+- `GridDetectionConfig`: every threshold (frozen dataclass; `from_dict` refuses unknown keys). The HUD margins
+  in it are calibration data for a 1440 x 1080 client area.
+- `GridModel`: `homography` (3 x 3, grid (u, v, 1) to image pixels), `region` (convex hull of the matched
+  crossings, image px) and `region_uv`, `confidence` (`points`, `inlier_ratio`, `rms_px`, `lines_u`, `lines_v`,
+  `line_contrast`, `coverage`, `axis_angle_error_deg`), `method`, `grid_frame`, `alignment`, and `provenance`
+  (input paths and content hashes, the config, the solver version). The content hash is the capture sidecar's
+  (`sha256:` over size and RGB bytes), so a model can be matched to its `tvw-recon` frame.
+- `GridNotFound`: `reason` (`camera-moved`, `not-same-view`, `size-mismatch`, `no-line-families`,
+  `too-few-candidates`, `no-spacing`, `no-lattice`, `below-threshold`), a `detail` sentence and the `measured`
+  values. Any failed acceptance test gives `GridNotFound`; there is no fallback guess.
+
+Pipeline (`grid.py`): dark-ridge filter (Hessian of a Gaussian) → the two strongest line directions → each
+family's strength smoothed along its direction, their geometric mean peaking at crossings → crossing candidates
+→ the step along each family from pairwise distances → breadth-first lattice growth from a seed with four
+neighbours → RANSAC homography → rounds of predict, match and refit → a parity check that doubles a step
+estimated at half the spacing → acceptance on points, lines per family, inlier ratio, RMS, coverage, axis
+angle and line contrast. OpenCV calls are confined to `filters.py` (and drawing to `overlay.py`); the geometry
+in `lattice.py` is pure numpy. Each run logs `grid_detect_start`, `grid_pair_alignment`, and `grid_found` or
+`grid_not_found` events.
+
+Grid coordinates: integer (u, v) are crossings and cell (u, v) is [u, u+1] x [v, v+1]. The lattice is only
+defined up to an integer shift and the square's symmetries, so the canonical choice is: u runs along the line
+family that goes down-right on screen, v along the one that goes up-right, both increasing towards screen +x,
+and the smallest matched u and v are 0. The same board cell gets different (u, v) once the camera moves, and
+nothing identifies cells in the game's own terms. In one frame the blue occupied cells sat on lattice cells
+(EXP-003); that the lattice is the game's placement grid is otherwise unverified.
+
+`tvw-detect grid <image> [--reference <frame>] [--config file.json] [--out DIR]` (`detect_cli.py`) prints the
+model or the refusal as JSON, writes `<stem>.grid.json` (plus the raw frame's path) and, when found,
+`<stem>.grid-overlay.png` into `--out` (default `experiments/annotations/`, git-ignored), and exits 0 when
+found, 2 when not found, 1 on bad input.
 
 ### State and mapping
 

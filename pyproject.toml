@@ -11,6 +11,8 @@ license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
   "mss>=10.2",  # screen grabs; chosen over Pillow ImageGrab in ADR-004 (docs/decisions.md)
+  "numpy>=2.5",  # image arrays and lattice geometry (ADR-005)
+  "opencv-python-headless>=5.1",  # image filters for perception (ADR-005)
 ]
 
 [project.optional-dependencies]
@@ -18,6 +20,7 @@ dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.13"]
 
 [project.scripts]
 tvw-recon = "tvw_solver.recon_cli:main"
+tvw-detect = "tvw_solver.detect_cli:main"
 
 [build-system]
 requires = ["hatchling"]

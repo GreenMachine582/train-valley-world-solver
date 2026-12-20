@@ -229,3 +229,162 @@ was not in the foreground:
 - **Conclusion:** enough paired data to start grid detection offline.
 - **Follow-up:** EXP-003 measures, per pair, whether the camera moved and how strong the grid signal is.
   Record the build mode in the label next time (for example `--labels grid-off,grid-on-track`).
+
+---
+
+## 📐 EXP-003 — Grid characterisation and lattice detection on saved pairs
+
+- **Status:** Done. The detector (`tvw-detect grid`, [architecture.md](../docs/architecture.md#perception)) is
+  built on these findings; results on all 17 pairs are below.
+- **Date:** 2026-12-20. Offline: no input was sent to the game and nothing was captured.
+- **Game version:** Steam build 16681853 (from EXP-002's sidecars). In-game version unknown.
+- **Level / scenario:** the EXP-002 frames: a night-time level with "Las Vegas" (pairs 1–12 and 13's
+  grid-off frame) and a "HOLLYWOOD" sign (pairs 16–17) in view. Whether that is one level or EXP-001's is not confirmed.
+- **Environment:** frames are the 1440 x 1080 client area, Windows 11 Pro 10.0.26300, 100% scaling (sidecars).
+  Analysis: Python 3.12.16, numpy 2.5.5, opencv-python-headless 5.1.0.95 (ADR-005), solver 0.1.0, default
+  `GridDetectionConfig` (every threshold is in the JSON `provenance.config` that `tvw-detect` writes).
+- **Question / hypothesis:** Did the camera stay still within each pair? What do the grid lines look like (line
+  families, perspective, pitch, contrast)? What else changes between the frames? Can a lattice be fitted
+  reliably, from a pair or from one frame?
+- **Setup:** the 35 frames (17 complete pairs) in the git-ignored `experiments/recon/2026-12-20/`, six pairs of
+  which are committed in [evidence/exp-002](evidence/exp-002/index.md). Scratch scripts called the functions in
+  `tvw_solver.perception`; the detection columns below are reproducible with `tvw-detect grid <frame>` and
+  `tvw-detect grid <grid-on> --reference <grid-off>` on the same frames.
+- **Procedure:**
+  1. Camera motion: phase correlation (`cv2.phaseCorrelate`, Hanning window) between the grey grid-off and
+     grid-on frames of each pair, raw and band-passed (Gaussian 1–4 px and 3–20 px differences). The three gave
+     the same shifts to 0.02 px, so the table gives the raw one.
+  2. Difference statistics inside the search area (frame minus an 80 px top and bottom and 100 px left and right
+     margin, which holds the HUD rows and toolbars): mean |grid-on − grid-off| and the share of pixels that
+     changed by more than 10 grey levels.
+  3. Line orientation: strength-weighted histogram of dark-ridge directions (Hessian of a Gaussian, σ = 1 px).
+  4. Looked at 2x crops of every one of the 34 frames to record by eye whether the thin grid lines are drawn.
+  5. Fitted the lattice (method in [architecture.md](../docs/architecture.md#perception)) on each frame alone and
+     on each pair, and compared the fitted homographies: affine against projective residuals, step length per
+     screen band, and agreement between lattices fitted to different frames of one camera position.
+- **Observed result:**
+
+  **The labels do not say which frame shows the grid.** By eye, grid lines are drawn in 17 of the 34 frames, and
+  that set does not follow the `grid-off`/`grid-on` labels: in pairs 1, 2 and 6 only the `grid-off` frame has
+  them, in pairs 3, 4, 5, 7, 8 and 17 both frames do, in pairs 9–15 neither does, and only pair 16 matches its
+  labels ([crops of the committed pairs](evidence/exp-003/committed-pairs-grid-visibility-crops.png)). Pair 4's
+  `grid-off` frame shows a track being laid, with its cost label, so a build mode was active in a frame labelled
+  grid-off. Pair 16's `grid-on` frame has the "Track building mode" tooltip. In pair 10's `grid-off` frame a
+  pink track preview is drawn with no grid lines, so a track preview does not imply grid lines (one frame).
+  The detector therefore takes no label at face value: in a pair it tries both polarities and reports which
+  frame had the lines (`grid_frame`).
+
+  **Camera motion.** In 15 pairs the phase-correlation shift is at most 0.04 px with a peak of 0.81–1.00: the
+  camera did not move. In pairs 13 and 17 the peak is 0.04 and 0.11 and the frames show different views (pair
+  13's grid-on frame shows another part of the map, pair 17's a wider view), so the "shift"
+  values there are meaningless. Pair 9's two frames do not differ inside the search area (mean 0.00).
+
+  **Line families and perspective.** The ridge histogram has two peaks in every frame with lines: +40.6° and
+  −41.6° from screen horizontal in pairs 1–8, +40.6° and −40.7° in pair 16's grid-on frame (image axes, y down).
+  The families converge: on the ~1,250 matched crossings of a pair 1–8 frame a homography leaves 0.34–0.36 px RMS,
+  a best affine map 15.1–15.3 px; on pair 16, 0.38 px against 16.9 px. The projective terms are equal and opposite
+  (h31 ≈ −2.63e-3, h32 ≈ +2.64e-3 in pairs 1–8; ∓5.04e-3 in pair 16), so the vanishing direction is screen
+  vertical: consistent with a camera pitched down with no roll (inference). Step between neighbouring crossings
+  along a line, from the fitted homography, averaged over lattice points in each screen band:
+
+  | Frames | y 80–330 | y 330–580 | y 580–830 | y 830–1000 |
+  |---|---|---|---|---|
+  | pairs 1–8 (one camera position) | 23.1 px | 24.5–24.6 | 25.9–26.1 | 27.0–27.7 |
+  | pair 16 grid-on, pair 17 grid-off | 42.8–43.4 | 45.7–46.1 | 48.5–49.1 | 51.0–51.5 |
+  | pair 17 grid-on | 26.4–27.8 | 28.3–29.0 | 30.4–30.5 | 31.9–32.1 |
+
+  The step grows by about 20% from the top band to the bottom band at each zoom. Pairs 16 and 17-off are at
+  about 1.8 times the scale of pairs 1–8, so the camera zoomed in between them (inference from the scale).
+
+  **Contrast.** The lines themselves are faint, the crossings are not. In the pair difference (grid frame minus
+  the other), sampled at the fitted lattice: crossings −11.0 (pair 1) and −19.6 (pair 16) grey levels, line
+  midpoints −1.2 and −1.8, cell centres −0.6 and −0.6. So a line is only 0.6–1.2 grey levels darker than the
+  cells beside it, but each crossing carries a dark "x" mark about 10–19 levels darker, also visible in the raw
+  frames. The detector's `line_contrast` (median of side minus on-line samples, crossings left out) is 1.07–1.25
+  in pairs 1–8 and 1.6–2.1 at the closer zoom.
+
+  **What else changes with the grid** ([pair 16 difference, x8](evidence/exp-003/pair-016-difference-x8.png)).
+  Where the grid state changes within a pair (1, 2, 6, 16), 3.2–3.8% of the search area changes by more than
+  10 grey levels (9.2% in pair 16), and 19–22% by more than 3. The large changes: hills and slopes drawn dark
+  or hatched, cells near buildings and hills tinted red, track cells filled blue, the track preview and floating
+  cost labels, tooltips. In pair 16 the grass texture detail also differs between the frames. Pairs with no
+  change in grid state differ on 0.0–1.7% of pixels (track previews, labels), and pairs 14 and 15 on 3.0–3.4%
+  (objective tooltips at the right edge, and in pair 14's grid-off frame the dotted hover lines of an industry).
+
+  **Grid cells and the game's cells.** In pair 4's grid-on frame, the blue cells along the track have edges that
+  fall on the fitted lattice lines, by eye
+  ([overlay](evidence/exp-003/pair-004-grid-on-single-frame-overlay.png)). So the lattice cells look like the
+  cells the game marks as occupied. One frame; not measured.
+
+  **Detection on all 17 pairs** (default config; "pts" are matched crossings, RMS in px, "inl" inlier ratio,
+  "cov" coverage, "contrast" in grey levels; for pair-diff, "grid in" names the frame that had the lines):
+
+  | Pair | In repo | Interval (s) | Shift dx, dy (px) | Peak | abs diff mean / >10 grey | Grid lines seen (off, on) | Single-frame off | Single-frame on | Pair-diff |
+  |---|---|---|---|---|---|---|---|---|---|
+  | 1 | yes | 10.7 | +0.00, −0.04 | 0.90 | 2.18 / 3.2% | yes, no | **found** 1275 pts, RMS 0.35, inl 0.89, cov 0.75, contrast 1.23 | not found: points 13 < 100 | **found** 1322 pts, RMS 0.42, inl 0.94, cov 0.83, contrast 1.10, grid in off |
+  | 2 |  | 2.1 | −0.00, −0.02 | 0.91 | 2.38 / 3.8% | yes, no | **found** 1251 pts, RMS 0.34, inl 0.90, cov 0.79, contrast 1.25 | not found: points 9 < 100 | **found** 1301 pts, RMS 0.40, inl 0.93, cov 0.81, contrast 1.11, grid in off |
+  | 3 |  | 4.5 | −0.00, +0.00 | 0.89 | 0.35 / 0.7% | yes, yes | **found** 1265 pts, RMS 0.35, inl 0.89, cov 0.75, contrast 1.21 | **found** 1257 pts, RMS 0.35, inl 0.89, cov 0.74, contrast 1.21 | not found: points 25 < 100 |
+  | 4 | yes | 2.9 | +0.00, +0.01 | 0.82 | 0.84 / 1.4% | yes, yes | **found** 1251 pts, RMS 0.35, inl 0.89, cov 0.74, contrast 1.20 | **found** 1246 pts, RMS 0.36, inl 0.88, cov 0.74, contrast 1.20 | not found: points 12 < 100 |
+  | 5 |  | 1.9 | +0.00, −0.00 | 0.96 | 0.09 / 0.2% | yes, yes | **found** 1259 pts, RMS 0.35, inl 0.89, cov 0.74, contrast 1.19 | **found** 1258 pts, RMS 0.35, inl 0.89, cov 0.74, contrast 1.19 | not found: no line families |
+  | 6 |  | 4.4 | −0.00, −0.02 | 0.86 | 2.21 / 3.3% | yes, no | **found** 1259 pts, RMS 0.35, inl 0.89, cov 0.74, contrast 1.19 | not found: points 20 < 100 | **found** 1317 pts, RMS 0.43, inl 0.94, cov 0.82, contrast 1.07, grid in off |
+  | 7 |  | 4.3 | +0.00, +0.00 | 0.86 | 0.88 / 1.7% | yes, yes | **found** 1257 pts, RMS 0.35, inl 0.89, cov 0.74, contrast 1.19 | **found** 1240 pts, RMS 0.35, inl 0.89, cov 0.73, contrast 1.19 | not found: points 34 < 100 |
+  | 8 | yes | 2.5 | −0.00, +0.01 | 0.86 | 0.75 / 1.2% | yes, yes | **found** 1241 pts, RMS 0.36, inl 0.89, cov 0.73, contrast 1.19 | **found** 1247 pts, RMS 0.35, inl 0.89, cov 0.74, contrast 1.18 | not found: points 15 < 100 |
+  | 9 |  | 17.8 | −0.00, +0.00 | 1.00 | 0.00 / 0.0% | no, no | not found: points 18 < 100 | not found: points 18 < 100 | not found: no line families |
+  | 10 |  | 3.0 | +0.01, +0.01 | 0.81 | 0.23 / 0.3% | no, no | not found: points 6 < 100 | not found: points 15 < 100 | not found: points 29 < 100 |
+  | 11 | yes | 5.4 | +0.00, +0.02 | 0.81 | 0.24 / 0.3% | no, no | not found: points 15 < 100 | not found: points 15 < 100 | not found: points 30 < 100 |
+  | 12 |  | 3.3 | +0.00, −0.00 | 0.94 | 0.04 / 0.1% | no, no | not found: points 15 < 100 | not found: points 23 < 100 | not found: points 19 < 100 |
+  | 13 |  | 12.6 | (+109.29, +185.46) | 0.04 | 15.86 / 54.3% | no, no | not found: points 13 < 100 | not found: lattice growth reached 6 points | refused: not the same view |
+  | 14 | yes | 3.9 | +0.01, +0.00 | 0.85 | 1.79 / 3.0% | no, no | not found: points 16 < 100 | not found: points 6 < 100 | not found: no consistent homography |
+  | 15 |  | 1.5 | +0.00, +0.00 | 0.90 | 1.67 / 3.4% | no, no | not found: points 6 < 100 | not found: points 6 < 100 | not found: points 25 < 100 |
+  | 16 | yes | 3.1 | +0.00, +0.00 | 0.81 | 3.49 / 9.2% | no, yes | not found: points 8 < 100 | **found** 409 pts, RMS 0.38, inl 0.83, cov 0.87, contrast 2.10 | **found** 389 pts, RMS 0.36, inl 0.85, cov 0.76, contrast 1.70, grid in on |
+  | 17 |  | 7.2 | (−313.24, +111.47) | 0.11 | 19.53 / 52.8% | yes, yes | **found** 414 pts, RMS 0.38, inl 0.84, cov 0.88, contrast 2.10 | **found** 651 pts, RMS 0.37, inl 0.79, cov 0.72, contrast 1.60 | refused: not the same view |
+
+  - **Single frame** agrees with the eye on all 34 frames: found in the 17 with lines, not found in the 17
+    without. Found: 409–1275 points, RMS 0.34–0.38 px, inlier ratio 0.79–0.90, coverage 0.72–0.88, contrast
+    1.18–2.10. Not found: at most 23 points (at most 34 across both methods). The point threshold (100) sits
+    between the two groups.
+  - **Pair difference** finds the lattice in the 4 pairs where exactly one frame has lines and the camera stayed
+    still (1, 2, 6, 16), refuses the 2 pairs where the view changed (13, 17), and finds nothing in the 5 pairs
+    where both frames have lines (the lines cancel) and the 6 where neither does. Where both methods found a
+    lattice for the same camera, they agree: 95th percentile distance between lattice points 0.08–0.10 px
+    (pairs 1, 2, 6, against pair 1's single-frame lattice) and 0.18 px (pair 16, against its grid-on frame).
+    Pair-diff matches a few more points at this zoom and has a higher inlier ratio, but a slightly higher RMS and
+    lower contrast, probably because the build-mode shading changes leave edges in the difference.
+  - All lattices fitted to frames of the pairs 1–8 camera position (16 frames, both methods) agree within 0.10 px
+    (95th percentile) with the one from pair 1's grid-off frame, and pair 17's grid-off with pair 16's grid-on
+    within 0.01 px: the detection is repeatable across frames.
+
+  **What did not work, or needed a fix:**
+  - Trusting the labels (above).
+  - The first version accepted a wrong lattice on pair 16's difference: grass texture in the difference made the
+    spacing histogram pick a step of 11.5 px, the fit settled at half the true step on one axis, and 257 points
+    still fitted with 0.48 px RMS, because every second predicted point is a real crossing. It passed the
+    thresholds of the time; its overlay was plainly wrong. Fixed by a parity check (if 85% or more of the matched
+    points share one parity on an axis, the step is doubled and the fit repeated) plus two acceptance gates:
+    coverage (a half-step lattice matches at most about half its predictions; real ones 0.72–0.88) and the angle
+    between each fitted axis and its line family. Pair 16's pair-diff now matches 389 points at coverage 0.76.
+  - Strength-weighted orientation histograms were outvoted by a single strong edge (an occluder in the synthetic
+    tests); the weights are now clipped at their 90th percentile.
+  - On synthetic frames, 1 px lines 2 grey levels dark over 1-grey-level noise were not detectable without
+    crossing marks (4 of 4 seeds failed); 4 grey levels were enough. The real frames carry the crossing marks, so
+    the synthetic tests draw them too (10 levels), and this limit is recorded rather than hidden.
+  - Canny + HoughLinesP was only the ADR-005 feasibility call. Line-segment detection was not tried as the
+    detector's front end: the lines are about 1 grey level, far below usual Canny thresholds (inference, not
+    tested).
+- **Screenshots / artefacts:** four diagnostic images in [evidence/exp-003](evidence/exp-003/index.md).
+- **Conclusion:** the grid is a projective square lattice: two families of straight lines at about ±41° that
+  converge towards screen vertical, with a step growing about 20% down the screen. Lines are faint (about 1 grey
+  level) but crossings are marked strongly, which makes them the anchor. Single-frame detection works on every
+  frame where the lines are drawn and refuses every frame where they are not; pair difference adds nothing when
+  one frame suffices, and needs exactly one of the two frames to have the lines. The camera stayed still in 15
+  of 17 pairs.
+- **Follow-up:**
+  - Only two zoom levels and one level (or two) were seen. Check other zoom levels, a day-time level, and the
+    lines over water, hills and other terrain.
+  - The 100-point threshold was set where these frames separate (34 against 389); a frame with little open ground
+    in view could have fewer real crossings. Watch for it.
+  - The HUD margins are fixed pixels for a 1440 x 1080 client area (calibration data): other resolutions need
+    new margins or UI detection.
+  - Confirm with more frames that lattice cells are the game's placement cells (one frame so far).
+  - Record which build mode is active when capturing (EXP-002 follow-up), and whether the lines appear in every
+    build mode.

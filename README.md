@@ -1,8 +1,26 @@
-# Train Valley World Solver
+# 🚂 Train Valley World Solver
 
-An autonomous game-playing research project for **Train Valley World**. The goal is to build a Python system that observes the Windows game, reconstructs level state, plans railway/logistics solutions, executes actions, and verifies outcomes against configurable criteria.
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg?logo=opensourceinitiative&logoColor=white)](LICENSE)
+[![Status: Pre-alpha](https://img.shields.io/badge/Status-Pre--alpha-orange.svg)](TODO.md)
+[![Python](https://img.shields.io/badge/Python-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
+[![uv](https://img.shields.io/badge/uv-DE5FE9.svg?logo=uv&logoColor=white)](https://docs.astral.sh/uv/)
+[![pytest](https://img.shields.io/badge/pytest-0A9EDC.svg?logo=pytest&logoColor=white)](https://docs.pytest.org/)
+[![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-2088FF.svg?logo=githubactions&logoColor=white)](https://docs.github.com/actions)
 
-## Project goals
+## 🎯 Objective
+
+An autonomous game-playing research project for **Train Valley World**. The goal is to build a Python system that
+observes the Windows game, reconstructs level state, plans railway/logistics solutions, executes actions, and
+verifies outcomes against configurable criteria.
+
+> [!NOTE]
+> **Status: pre-alpha.** This is a project bootstrap. Game mechanics, screen geometry, interaction semantics,
+> supported level types and scoring rules have not yet been experimentally verified. Treat them as unknown until
+> observed and documented. See [TODO.md](TODO.md).
+
+## 🧩 Scope
+
+**Goals:**
 
 - Interact with the Windows desktop application through a controlled input layer.
 - Use computer vision to interpret screenshots and game state.
@@ -11,11 +29,17 @@ An autonomous game-playing research project for **Train Valley World**. The goal
 - Execute plans and verify results in the live game.
 - Build reusable datasets and evaluation tools to improve reliability.
 
-## Guiding principle
+> [!NOTE]
+> **Guiding principle: build a reliable solver first; add learning where it demonstrably improves performance.**
+> Do not assume a neural network is required for every problem. Classical graph search and optimisation may be more
+> accurate, explainable and sample-efficient for route planning.
 
-**Build a reliable solver first; add learning where it demonstrably improves performance.** Do not assume a neural network is required for every problem. Classical graph search and optimisation may be more accurate, explainable and sample-efficient for route planning.
+**Not goals** (for the initial prototype): a general-purpose Windows desktop agent; training a large model before a
+reliable data collection pipeline exists; assuming access to game source code, internal APIs or a simulator; solving
+every level type before one representative level is understood; optimising for speed before correctness and
+repeatability. See [docs/project-context.md](docs/project-context.md#-non-goals-for-the-initial-prototype).
 
-## Initial technology direction
+## 🛠️ Technology direction
 
 - Python 3.12+ (confirm compatibility before pinning)
 - OpenCV and NumPy for image processing
@@ -25,16 +49,50 @@ An autonomous game-playing research project for **Train Valley World**. The goal
 - Pydantic/dataclasses for typed state models
 - pytest for unit and integration tests
 
-These are candidate technologies, not immutable decisions. Validate Windows compatibility, input reliability and licensing before adoption.
+These are candidate technologies, not immutable decisions. Validate Windows compatibility, input reliability and
+licensing before adoption.
 
-## Start here
+## 🚀 Quick start
 
-1. Read [`AGENTS.md`](AGENTS.md) for agent operating instructions.
-2. Read [`docs/PROJECT_CONTEXT.md`](docs/PROJECT_CONTEXT.md) for scope and assumptions.
-3. Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the proposed system boundaries.
-4. Read [`docs/ROADMAP.md`](docs/ROADMAP.md) for the staged implementation plan.
-5. Copy [`config/criteria.example.yaml`](config/criteria.example.yaml) to a working criteria file and adapt it once the game's objective model is understood.
+In PowerShell on Windows, the venv's tools are in `.venv\Scripts`:
 
-## Current status
+```powershell
+uv venv
+uv pip install -e ".[dev]"
+.venv\Scripts\pytest
+```
 
-This is a project bootstrap. Game mechanics, screen geometry, interaction semantics, supported level types and scoring rules have not yet been experimentally verified. Treat them as unknown until observed and documented.
+On Linux and macOS they are in `.venv/bin`. Each work session, and each agent, gets its own branch and worktree
+from [repo-kit](https://github.com/GreenMachine582/repo-kit):
+
+```bash
+rk wt start <type/desc>    # e.g. rk wt start feat/window-capture
+```
+
+Copy [config/criteria.example.yaml](config/criteria.example.yaml) to a working criteria file and adapt it once the
+game's objective model is understood.
+
+## 📚 Docs
+
+| Doc | Covers |
+|---|---|
+| [AGENTS.md](AGENTS.md) | 🤖 Operating rules, engineering expectations, module boundaries and the definition of done |
+| [CLAUDE.md](CLAUDE.md) | 🧑‍💻 The agent workflow for Claude sessions: worktrees, checks, PRs |
+| [docs/project-context.md](docs/project-context.md) | 🎮 Scope, vision, capabilities, non-goals and the key unknowns |
+| [docs/architecture.md](docs/architecture.md) | 🏗️ The closed loop, components, interfaces and repository layout |
+| [docs/roadmap.md](docs/roadmap.md) | 🗺️ The staged plan, Phases 0 to 6, and their exit criteria |
+| [docs/decisions.md](docs/decisions.md) | 🧭 Architecture decision records |
+| [experiments/experiment-log.md](experiments/experiment-log.md) | 🧪 Experiments, their setup and the evidence they produced |
+| [config/criteria.example.yaml](config/criteria.example.yaml) | ⚙️ Example solver criteria: hard constraints and optimisation priorities |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | 🤝 Branches, commits, PRs and releases |
+| [REVIEW.md](REVIEW.md) | 🔎 Review rules for humans and agents |
+
+## 🗺️ Status & Roadmap
+
+Open work, by phase, is in [TODO.md](TODO.md). Shipped versions are in `CHANGELOG.md` and on the
+[Releases page](https://github.com/GreenMachine582/train-valley-world-solver/releases). Branches, PRs and releases
+are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## 📄 Licence
+
+[MIT](LICENSE) © 2026 Matthew Johnson

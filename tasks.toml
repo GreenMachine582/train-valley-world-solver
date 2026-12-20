@@ -1,0 +1,457 @@
+# This repo's open work. rk reads it; `rk tasks render` writes the open tasks into TODO.md.
+# `rk install` seeded this file once and never touches it again: it is yours from here on.
+#
+# Lifecycle (docs/tasks.md#lifecycle in repo-kit:
+# https://github.com/GreenMachine582/repo-kit/blob/main/docs/tasks.md#lifecycle):
+#   1. Add: the lead adds a task, in its phase, with its acceptance lines.
+#   2. Work: a worker starts it with `rk wt start --task <id>` and ships one PR. Workers never edit this file.
+#   3. Mark: once the PR merges, the lead sets `status = "done"` and runs `rk tasks render`.
+#   4. Prune: after a release, the lead removes the done tasks it shipped, and any phase left empty.
+#
+# Check it with `rk tasks check`. Every key: https://github.com/GreenMachine582/repo-kit/blob/main/docs/tasks.md
+#
+# The phases follow docs/roadmap.md. Each phase's tasks wait on every task of the phase before it.
+# Tasks that need someone at the live game (playing, observing, recording) are owned by `you`.
+
+schema = 1
+
+# ---------------------------------------------------------------------------
+# Phase 0: Game reconnaissance
+# ---------------------------------------------------------------------------
+
+[phases.p0-recon]
+title = "Phase 0: Game reconnaissance"
+order = 0
+summary = "**Goal:** understand the game and establish a repeatable test environment."
+done_when = "one representative level can be described manually, the core UI states and a minimal action vocabulary are documented, and unknown mechanics are clearly listed."
+
+[[tasks]]
+id = "record-test-environment"
+title = "Record game version, platform, resolution and display settings"
+type = "docs"
+phase = "p0-recon"
+owner = "you"
+size = "s"
+acceptance = [
+  "Game version, platform, resolution, display scaling and graphics settings are recorded in an experiment log entry",
+]
+
+[[tasks]]
+id = "capture-reference-screens"
+title = "Capture screenshots of menus, a representative level and results"
+type = "docs"
+phase = "p0-recon"
+owner = "you"
+size = "s"
+acceptance = [
+  "Screenshots of the menus, one representative level and a results screen are stored and referenced from the experiment log",
+]
+
+[[tasks]]
+id = "identify-board-and-ui"
+title = "Identify board geometry, UI elements and objective information"
+type = "docs"
+phase = "p0-recon"
+owner = "you"
+acceptance = [
+  "The observed board geometry, UI elements and visible objective information are documented with the screenshots they come from",
+]
+
+[[tasks]]
+id = "test-player-actions"
+title = "Manually test the available actions and document their effects"
+type = "docs"
+phase = "p0-recon"
+owner = "you"
+acceptance = [
+  "Each action tried is recorded with how it was triggered and the effect observed",
+]
+
+[[tasks]]
+id = "probe-rules-and-failures"
+title = "Determine pause, action cost, undo and failure behaviour"
+type = "docs"
+phase = "p0-recon"
+owner = "you"
+acceptance = [
+  "Pause behaviour, action costs, undo behaviour and failure conditions are each recorded as observed, or listed as unknown",
+]
+
+[[tasks]]
+id = "mechanics-reference"
+title = "Write a small evidence-backed game mechanics reference"
+type = "docs"
+phase = "p0-recon"
+owner = "any"
+summary = """
+Collects the Phase 0 findings into one reference. Every claim cites its experiment log entry or screenshot;
+anything not yet observed stays in an explicit unknowns list (AGENTS.md rule 1).
+"""
+acceptance = [
+  "A mechanics reference doc exists and is linked from the README docs table",
+  "Every stated mechanic cites its evidence; unconfirmed mechanics are listed as unknown",
+]
+
+# ---------------------------------------------------------------------------
+# Phase 1: Capture and perception baseline
+# ---------------------------------------------------------------------------
+
+[phases.p1-perception]
+title = "Phase 1: Capture and perception baseline"
+order = 1
+summary = "**Goal:** reliably capture and interpret a static level."
+done_when = "repeated captures produce stable geometry, a static level can be represented as structured data, and detection errors can be inspected and measured."
+
+[[tasks]]
+id = "window-capture"
+title = "Implement window discovery and screenshot capture"
+type = "feat"
+phase = "p1-perception"
+depends_on = ["record-test-environment", "capture-reference-screens", "identify-board-and-ui", "test-player-actions", "probe-rules-and-failures", "mechanics-reference"]
+acceptance = [
+  "The capture module finds the game window and returns timestamped frames behind a typed interface",
+  "Capture failures and stale frames are detected and reported",
+]
+
+[[tasks]]
+id = "board-calibration"
+title = "Calibrate board-to-screen coordinate transforms"
+type = "feat"
+phase = "p1-perception"
+depends_on = ["record-test-environment", "capture-reference-screens", "identify-board-and-ui", "test-player-actions", "probe-rules-and-failures", "mechanics-reference"]
+acceptance = [
+  "Board-to-screen transforms are derived from calibration, not hard-coded, and covered by tests on saved frames",
+]
+
+[[tasks]]
+id = "board-detection"
+title = "Detect board bounds and candidate grid or positions"
+type = "feat"
+phase = "p1-perception"
+depends_on = ["record-test-environment", "capture-reference-screens", "identify-board-and-ui", "test-player-actions", "probe-rules-and-failures", "mechanics-reference"]
+acceptance = [
+  "Board bounds and candidate positions are detected on saved frames, with confidence values",
+]
+
+[[tasks]]
+id = "cv-object-detection"
+title = "Prototype OpenCV-based object and tile detection"
+type = "feat"
+phase = "p1-perception"
+depends_on = ["record-test-environment", "capture-reference-screens", "identify-board-and-ui", "test-player-actions", "probe-rules-and-failures", "mechanics-reference"]
+acceptance = [
+  "A classical CV detector returns observations with confidence and provenance, measured against labelled saved frames",
+]
+
+[[tasks]]
+id = "ocr-where-needed"
+title = "Add OCR only where text extraction is necessary"
+type = "feat"
+phase = "p1-perception"
+depends_on = ["record-test-environment", "capture-reference-screens", "identify-board-and-ui", "test-player-actions", "probe-rules-and-failures", "mechanics-reference"]
+acceptance = [
+  "Each OCR use is justified by a text value the solver needs, and its dependency passes a small feasibility test",
+]
+
+[[tasks]]
+id = "annotated-captures"
+title = "Save annotated screenshots with confidence information"
+type = "feat"
+phase = "p1-perception"
+depends_on = ["record-test-environment", "capture-reference-screens", "identify-board-and-ui", "test-player-actions", "probe-rules-and-failures", "mechanics-reference"]
+acceptance = [
+  "Raw frames are saved next to their annotations and confidence values for debugging",
+]
+
+# ---------------------------------------------------------------------------
+# Phase 2: Internal model and offline solver
+# ---------------------------------------------------------------------------
+
+[phases.p2-offline-solver]
+title = "Phase 2: Internal model and offline solver"
+order = 2
+summary = "**Goal:** solve a simplified level representation without controlling the game."
+done_when = "the planner solves known test maps, invalid plans are rejected, and results are reproducible and explainable."
+
+[[tasks]]
+id = "level-models"
+title = "Define typed map, station, objective and constraint models"
+type = "feat"
+phase = "p2-offline-solver"
+depends_on = ["window-capture", "board-calibration", "board-detection", "cv-object-detection", "ocr-where-needed", "annotated-captures"]
+acceptance = [
+  "Typed models cover what the mechanics reference confirms, and represent uncertain cells explicitly",
+]
+
+[[tasks]]
+id = "map-graph"
+title = "Build a graph representation from map data"
+type = "feat"
+phase = "p2-offline-solver"
+depends_on = ["window-capture", "board-calibration", "board-detection", "cv-object-detection", "ocr-where-needed", "annotated-captures"]
+acceptance = [
+  "Map data converts to a connectivity graph, with unit tests on synthetic maps",
+]
+
+[[tasks]]
+id = "baseline-planner"
+title = "Implement a baseline path and network planner"
+type = "feat"
+phase = "p2-offline-solver"
+depends_on = ["window-capture", "board-calibration", "board-detection", "cv-object-detection", "ocr-where-needed", "annotated-captures"]
+acceptance = [
+  "A deterministic planner returns an ordered plan with predicted state transitions for known test maps",
+]
+
+[[tasks]]
+id = "plan-feasibility-scoring"
+title = "Add feasibility checks and objective scoring"
+type = "feat"
+phase = "p2-offline-solver"
+depends_on = ["window-capture", "board-calibration", "board-detection", "cv-object-detection", "ocr-where-needed", "annotated-captures"]
+acceptance = [
+  "Invalid plans are rejected with a reason, and plans are scored against the configured criteria file",
+]
+
+[[tasks]]
+id = "synthetic-fixtures"
+title = "Create synthetic map fixtures and unit tests"
+type = "test"
+phase = "p2-offline-solver"
+depends_on = ["window-capture", "board-calibration", "board-detection", "cv-object-detection", "ocr-where-needed", "annotated-captures"]
+acceptance = [
+  "Synthetic fixtures cover solvable and unsolvable maps, and the planner's results on them are reproducible",
+]
+
+# ---------------------------------------------------------------------------
+# Phase 3: Controlled game interaction
+# ---------------------------------------------------------------------------
+
+[phases.p3-interaction]
+title = "Phase 3: Controlled game interaction"
+order = 3
+summary = "**Goal:** execute a small, verified sequence in the live application."
+done_when = "a known action sequence can be executed repeatably, and divergence is detected rather than silently ignored."
+
+[[tasks]]
+id = "input-backend"
+title = "Implement a replaceable input backend"
+type = "feat"
+phase = "p3-interaction"
+depends_on = ["level-models", "map-graph", "baseline-planner", "plan-feasibility-scoring", "synthetic-fixtures"]
+acceptance = [
+  "Input goes through an interface with a fake backend for tests; the real backend's dependency passes a feasibility test",
+]
+
+[[tasks]]
+id = "ui-calibration"
+title = "Calibrate UI interaction coordinates"
+type = "feat"
+phase = "p3-interaction"
+depends_on = ["level-models", "map-graph", "baseline-planner", "plan-feasibility-scoring", "synthetic-fixtures"]
+acceptance = [
+  "UI coordinates come from detection or labelled calibration data, never inline constants",
+]
+
+[[tasks]]
+id = "action-verification"
+title = "Add action preconditions and post-action observation"
+type = "feat"
+phase = "p3-interaction"
+depends_on = ["level-models", "map-graph", "baseline-planner", "plan-feasibility-scoring", "synthetic-fixtures"]
+acceptance = [
+  "Every action has a structured representation, preconditions where possible, a timeout and a post-action check",
+]
+
+[[tasks]]
+id = "pause-stop-failsafe"
+title = "Add pause, stop and failure handling"
+type = "feat"
+phase = "p3-interaction"
+depends_on = ["level-models", "map-graph", "baseline-planner", "plan-feasibility-scoring", "synthetic-fixtures"]
+acceptance = [
+  "Low confidence, ambiguous state or an unexpected UI pauses execution instead of sending more input",
+  "An operator can stop a run at any point",
+]
+
+[[tasks]]
+id = "single-action-runs"
+title = "Execute and verify one simple action at a time"
+type = "feat"
+phase = "p3-interaction"
+owner = "you"
+depends_on = ["level-models", "map-graph", "baseline-planner", "plan-feasibility-scoring", "synthetic-fixtures"]
+acceptance = [
+  "A short known sequence runs repeatably in the live game, with evidence of each expected state transition",
+]
+
+# ---------------------------------------------------------------------------
+# Phase 4: Closed-loop solving
+# ---------------------------------------------------------------------------
+
+[phases.p4-closed-loop]
+title = "Phase 4: Closed-loop solving"
+order = 4
+summary = "**Goal:** complete one representative level against explicit criteria."
+done_when = "one representative level can be completed end-to-end, success is confirmed by the game, and failures are diagnosable from logs and screenshots."
+
+[[tasks]]
+id = "closed-loop-pipeline"
+title = "Connect perception, model, planner, executor and verifier"
+type = "feat"
+phase = "p4-closed-loop"
+depends_on = ["input-backend", "ui-calibration", "action-verification", "pause-stop-failsafe", "single-action-runs"]
+acceptance = [
+  "One loop runs capture, perception, state, planning, execution and verification through their interfaces",
+]
+
+[[tasks]]
+id = "replan-on-divergence"
+title = "Re-plan when observations differ from predictions"
+type = "feat"
+phase = "p4-closed-loop"
+depends_on = ["input-backend", "ui-calibration", "action-verification", "pause-stop-failsafe", "single-action-runs"]
+acceptance = [
+  "A divergence between predicted and observed state triggers a re-plan or a pause, never a blind continue",
+]
+
+[[tasks]]
+id = "dynamic-state-tracking"
+title = "Track dynamic state if the level requires it"
+type = "feat"
+phase = "p4-closed-loop"
+depends_on = ["input-backend", "ui-calibration", "action-verification", "pause-stop-failsafe", "single-action-runs"]
+acceptance = [
+  "Dynamic state is tracked separately from static map geometry, or the task is dropped with the evidence that the level doesn't need it",
+]
+
+[[tasks]]
+id = "run-traces"
+title = "Record full run traces and outcome metrics"
+type = "feat"
+phase = "p4-closed-loop"
+depends_on = ["input-backend", "ui-calibration", "action-verification", "pause-stop-failsafe", "single-action-runs"]
+acceptance = [
+  "Each run records game version, resolution, settings, level, criteria, seeds, solver version, outcome and screenshots",
+]
+
+# ---------------------------------------------------------------------------
+# Phase 5: Dataset and ML
+# ---------------------------------------------------------------------------
+
+[phases.p5-dataset-ml]
+title = "Phase 5: Dataset and ML"
+order = 5
+summary = "**Goal:** introduce learning where it improves measurable performance."
+done_when = "ML has a measured advantage on a defined task, evaluation is separated from training data, and model inference is integrated without coupling it to planning or control."
+
+[[tasks]]
+id = "frame-dataset"
+title = "Build a dataset from captured frames and verified annotations"
+type = "feat"
+phase = "p5-dataset-ml"
+depends_on = ["closed-loop-pipeline", "replan-on-divergence", "dynamic-state-tracking", "run-traces"]
+acceptance = [
+  "A versioned dataset of frames and verified annotations exists, with recorded training and evaluation splits",
+]
+
+[[tasks]]
+id = "annotation-guidelines"
+title = "Define labels and annotation guidelines"
+type = "docs"
+phase = "p5-dataset-ml"
+depends_on = ["closed-loop-pipeline", "replan-on-divergence", "dynamic-state-tracking", "run-traces"]
+acceptance = [
+  "A doc defines each label and how to annotate it",
+]
+
+[[tasks]]
+id = "cv-vs-ml-benchmark"
+title = "Benchmark classical CV against learned detection or segmentation"
+type = "feat"
+phase = "p5-dataset-ml"
+depends_on = ["closed-loop-pipeline", "replan-on-divergence", "dynamic-state-tracking", "run-traces"]
+acceptance = [
+  "Both approaches are measured on the same held-out data, and the result is recorded as a decision",
+]
+
+[[tasks]]
+id = "imitation-rl-exploration"
+title = "Explore imitation or reinforcement learning"
+type = "feat"
+phase = "p5-dataset-ml"
+depends_on = ["closed-loop-pipeline", "replan-on-divergence", "dynamic-state-tracking", "run-traces"]
+summary = "Only once the environment and reward signals are understood (docs/roadmap.md, Phase 5)."
+acceptance = [
+  "The environment and reward signals used are documented, and results are compared with the deterministic baseline",
+]
+
+[[tasks]]
+id = "model-tracking"
+title = "Track model versions and evaluation results"
+type = "feat"
+phase = "p5-dataset-ml"
+depends_on = ["closed-loop-pipeline", "replan-on-divergence", "dynamic-state-tracking", "run-traces"]
+acceptance = [
+  "Each model version is recorded with its dataset version and evaluation results",
+]
+
+# ---------------------------------------------------------------------------
+# Phase 6: Robustness and broader coverage
+# ---------------------------------------------------------------------------
+
+[phases.p6-robustness]
+title = "Phase 6: Robustness and broader coverage"
+order = 6
+summary = "**Goal:** support more level types and operating conditions."
+done_when = "the tasks below hold, with completion rate, solve quality and runtime measured by regression benchmarks."
+
+[[tasks]]
+id = "resolution-coverage"
+title = "Test multiple resolutions and UI scales"
+type = "test"
+phase = "p6-robustness"
+depends_on = ["frame-dataset", "annotation-guidelines", "cv-vs-ml-benchmark", "imitation-rl-exploration", "model-tracking"]
+acceptance = [
+  "The supported resolutions and UI scales are listed, each with a recorded passing run",
+]
+
+[[tasks]]
+id = "camera-and-overlays"
+title = "Handle camera movement, animations and overlays"
+type = "feat"
+phase = "p6-robustness"
+depends_on = ["frame-dataset", "annotation-guidelines", "cv-vs-ml-benchmark", "imitation-rl-exploration", "model-tracking"]
+acceptance = [
+  "Perception stays within its confidence thresholds, or pauses, under camera movement, animations and overlays",
+]
+
+[[tasks]]
+id = "objective-coverage"
+title = "Expand objective and constraint support"
+type = "feat"
+phase = "p6-robustness"
+depends_on = ["frame-dataset", "annotation-guidelines", "cv-vs-ml-benchmark", "imitation-rl-exploration", "model-tracking"]
+acceptance = [
+  "Each newly supported objective or constraint is confirmed in the game and covered by planner tests",
+]
+
+[[tasks]]
+id = "recovery-and-regression"
+title = "Add recovery strategies and regression benchmarks"
+type = "feat"
+phase = "p6-robustness"
+depends_on = ["frame-dataset", "annotation-guidelines", "cv-vs-ml-benchmark", "imitation-rl-exploration", "model-tracking"]
+acceptance = [
+  "Recovery strategies are tested, and a regression benchmark suite runs against saved scenarios",
+]
+
+[[tasks]]
+id = "solver-metrics"
+title = "Measure completion rate, solve quality and runtime"
+type = "feat"
+phase = "p6-robustness"
+depends_on = ["frame-dataset", "annotation-guidelines", "cv-vs-ml-benchmark", "imitation-rl-exploration", "model-tracking"]
+acceptance = [
+  "Completion rate, solve quality and runtime are reported per benchmark scenario",
+]

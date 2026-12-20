@@ -116,8 +116,8 @@ For board-calibration, also a pan and zoom sequence: grid-on frames while pannin
 under a screen each), then zooming in and out one notch at a time, holding the camera still for each
 frame. Label grid frames by build mode (e.g. `--labels grid-off,grid-on-track`).
 
-Progress: the pan and zoom sequence is captured locally (2026-12-20 06:15-06:17: `pan`, `zoom_ladder`,
-`build_mode`, `pan_over`); calibration-end-to-end writes it up as EXP-005. User-reported camera
+Progress: the pan and zoom sequence is captured locally (2026-12-20 06:15-06:17, mostly outside build
+mode, EXP-005; and 07:00-07:02 in build mode, EXP-006). User-reported camera
 controls: no rotation; pan by right-click drag or the arrow keys; zoom with the scroll wheel. Still
 missing: results screens, a train delivering, bridges and signals, a refused placement, the main menu,
 level select and the in-game version.
@@ -200,9 +200,28 @@ Run `tvw-detect calibrate` on the 2026-12-20 06:15 capture session (same-zoom pa
 widest view in build mode, pans over hills, water and buildings), write it up as EXP-005, and fix only
 what the evidence shows is broken.
 """
+# Done in #13 (EXP-005, which found the frames had no grid lines) and #14 (EXP-006, on the build-mode
+# session of 07:00: zoom ladder steps 5-20 and the pan loop's return frame verified).
+status = "done"
 acceptance = [
   "`tvw-detect calibrate` is run on the pan, zoom ladder and pan-over sequences, with per-frame results in EXP-005",
   "Every refusal is explained",
+]
+
+[[tasks]]
+id = "calibration-robustness"
+title = "Close the calibration gaps EXP-006 left open"
+type = "feat"
+phase = "p1-perception"
+depends_on = ["calibration-end-to-end"]
+summary = """
+EXP-006's unverified items: chained closure round a pan loop (pan steps are refused on residual,
+likely parallax from buildings), a sub-cell nudge, close-zoom grid detection (ladder steps 1-4: the
+pitch estimate is wrong), and detection over locked (padlock) ground, hills and cloud. Needs a
+capture with a sub-cell nudge and shorter pan steps over open ground.
+"""
+acceptance = [
+  "Each item is verified on saved frames or recorded in an experiment entry as a known limit with its cause",
 ]
 
 [[tasks]]

@@ -24,10 +24,44 @@ Responsibilities:
 - Provide a consistent image format and coordinate reference.
 - Detect capture failures and stale frames.
 
-Interface concept:
+Implemented in `src/tvw_solver/capture/` (pulled forward from Phase 1 as a Phase 0 recon aid). The backend
+choice is [ADR-004](decisions.md#-adr-004--screen-capture-backend-mss).
 
-- `capture_frame() -> Frame`
-- `get_window_geometry() -> WindowGeometry`
+Interface:
+
+- `find_window(title_substring, system=None) -> WindowInfo | None`: the one visible, uncloaked window whose
+  title contains the text (case-insensitive), skipping this process's own windows. If several match and one
+  matches exactly, that one wins; otherwise it raises `AmbiguousWindowError` rather than guess.
+- `capture_frame(window, *, grabber=None, session=None, region=CLIENT, require_foreground=True) -> Frame`
+- `environment_info(window=None, system=None) -> dict`: Windows version, monitors, primary resolution, DPI
+  scaling, process DPI awareness, the game executable's path and file version (or `"unknown"`), Python and
+  solver versions.
+- `CaptureSession(last_hash)`: remembers the previous frame's content hash for stale-frame checks.
+
+Data contracts (frozen dataclasses in `capture/models.py`):
+
+- `WindowGeometry`: `rect` (DWM extended frame bounds, else `GetWindowRect`), `client_rect` (client area in
+  screen coordinates, if readable), `dpi` and `scale` (`dpi / 96`).
+- `WindowInfo`: `hwnd`, `title`, `pid`, `geometry`, `minimised`, `foreground`.
+- `Frame`: `captured_at` (UTC), `geometry`, `region` and `region_rect`, `content_hash` (`sha256:` over size and
+  RGB bytes), `image` (`RgbImage`) and/or `path` once saved.
+
+Coordinates are physical pixels in the virtual-desktop space: the Win32 layer makes the process per-monitor
+DPI-aware (`SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`) before it queries any window, and records the
+awareness in effect. That has been checked only at 100% scaling so far (ADR-004).
+
+Failures are typed (`capture/errors.py`, all `CaptureError`) and nothing is saved when one is raised: window
+not found, ambiguous match, minimised, zero-size region, not in the foreground (a screen grab copies whatever
+covers the window), a flat single-colour grab, a grab of the wrong size, and a stale frame identical to the
+session's previous one.
+
+Seams for testing: `WindowSystem` (Win32 queries; `capture/win32.py`, `ctypes` only, imported lazily so the
+package imports on Linux) and `Grabber` (`MssGrabber`). Unit tests use fakes for both.
+
+`tvw-recon` (`src/tvw_solver/recon_cli.py`) wraps these for Phase 0: `tvw-recon capture` saves
+`<UTC timestamp>-<label>.png` and a JSON sidecar (frame metadata, window, environment, capture backend, solver
+version) into `experiments/recon/<session>/`, and `tvw-recon env` prints the environment as JSON. The default
+window title `Train Valley World` is an unverified assumption; pass `--window-title` to override it.
 
 ### Perception
 

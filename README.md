@@ -72,6 +72,21 @@ rk wt start <type/desc>    # e.g. rk wt start feat/window-capture
 Copy [config/criteria.example.yaml](config/criteria.example.yaml) to a working criteria file and adapt it once the
 game's objective model is understood.
 
+### 📸 Recording a recon session
+
+`tvw-recon` saves a screenshot of the game window plus a JSON sidecar (window geometry, DPI, Windows version,
+monitors, game executable version, solver version) into `experiments/recon/<session>/`, which git ignores:
+
+```powershell
+.venv\Scripts\tvw-recon env --window-title "Train Valley World"
+.venv\Scripts\tvw-recon capture --window-title "Train Valley World" --label main-menu --delay 5
+```
+
+The window title shown is a guess, not yet checked against the game. Use `--delay` to bring the game to the
+front: a window that isn't in the foreground is refused, because the grab would copy whatever covers it.
+Details are in [EXP-001](experiments/experiment-log.md#-exp-001--initial-reconnaissance) and
+[architecture.md](docs/architecture.md#capture).
+
 ## 📚 Docs
 
 | Doc | Covers |

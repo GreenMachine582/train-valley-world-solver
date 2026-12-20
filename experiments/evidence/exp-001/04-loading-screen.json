@@ -1,0 +1,101 @@
+{
+  "schema": 1,
+  "label": "auto",
+  "session": "exp-001",
+  "image": "20261220T010341.830Z-auto.png",
+  "captured_at": "2026-12-20T01:03:41.830974+00:00",
+  "width": 1440,
+  "height": 1080,
+  "content_hash": "sha256:6c942e889029ee7eeea46277d7551257f6a5099d432ee93b56d716a295534aee",
+  "region": "client",
+  "region_rect": {
+    "left": 501,
+    "top": 154,
+    "right": 1941,
+    "bottom": 1234,
+    "width": 1440,
+    "height": 1080
+  },
+  "window": {
+    "hwnd": 1313196,
+    "title": "Train Valley World",
+    "pid": 3532,
+    "minimised": false,
+    "foreground": true,
+    "geometry": {
+      "rect": {
+        "left": 500,
+        "top": 123,
+        "right": 1942,
+        "bottom": 1235,
+        "width": 1442,
+        "height": 1112
+      },
+      "client_rect": {
+        "left": 501,
+        "top": 154,
+        "right": 1941,
+        "bottom": 1234,
+        "width": 1440,
+        "height": 1080
+      },
+      "dpi": 96,
+      "scale": 1.0
+    }
+  },
+  "capture_backend": "mss 10.2.0",
+  "environment": {
+    "os": {
+      "platform": "Windows-11-10.0.26300-SP0",
+      "release": "11",
+      "version": "10.0.26300",
+      "edition": "Professional"
+    },
+    "display": {
+      "monitor_count": 2,
+      "primary_resolution": [
+        3440,
+        1440
+      ],
+      "primary_dpi": 96,
+      "primary_scale": 1.0,
+      "monitors": [
+        {
+          "rect": {
+            "left": 0,
+            "top": 0,
+            "right": 3440,
+            "bottom": 1440,
+            "width": 3440,
+            "height": 1440
+          },
+          "dpi": 96,
+          "scale": 1.0,
+          "primary": true
+        },
+        {
+          "rect": {
+            "left": -3440,
+            "top": 0,
+            "right": 0,
+            "bottom": 1440,
+            "width": 3440,
+            "height": 1440
+          },
+          "dpi": 96,
+          "scale": 1.0,
+          "primary": false
+        }
+      ],
+      "dpi_awareness": "per-monitor"
+    },
+    "game": {
+      "window_title": "Train Valley World",
+      "exe_path": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Train Valley World\\Train Valley World.exe",
+      "file_version": "2022.3.49.44571"
+    },
+    "python": "3.12.16",
+    "solver_version": "0.0.0"
+  },
+  "solver_version": "0.0.0"
+}

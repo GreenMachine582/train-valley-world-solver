@@ -107,7 +107,9 @@ id = "window-capture"
 title = "Implement window discovery and screenshot capture"
 type = "feat"
 phase = "p1-perception"
-depends_on = ["record-test-environment", "capture-reference-screens", "identify-board-and-ui", "test-player-actions", "probe-rules-and-failures", "mechanics-reference"]
+# Pulled forward as a Phase 0 recon aid: `tvw-recon` records the screenshots and environment that
+# Phase 0's tasks need, so this no longer waits on them.
+depends_on = []
 acceptance = [
   "The capture module finds the game window and returns timestamped frames behind a typed interface",
   "Capture failures and stale frames are detected and reported",

@@ -263,6 +263,37 @@ def test_a_frame_with_no_overlap_and_no_chain_fails_with_the_attempts() -> None:
     assert [a for a, _ in r.attempts] == ["base"]
 
 
+def test_retry_places_a_frame_reached_through_a_frame_added_after_it() -> None:
+    cal, results = _session(["base", "pan-14", "pan-7"])
+    assert isinstance(results[1], CalibrationFailed)
+    assert isinstance(results[2], FrameCalibration)
+    placed = cal.retry_failed({"pan-14": _frame("pan-14")})
+    assert [p.frame_id for p in placed] == ["pan-14"] and cal.failures == []
+    far = cal.frames["pan-14"]
+    assert far.registered_against == "pan-7"
+    c_ref = lattice_shift(np.asarray(_model("base").homography), VIEWS["base"])
+    probe = np.array([17.0, 4.0]) + c_ref
+    want = lattice.apply_homography(VIEWS["pan-14"], (probe - c_ref)[None, :])[0]
+    np.testing.assert_allclose(far.board_to_screen(*probe), want, atol=0.5)
+
+
+def test_retry_leaves_frames_without_an_image_or_the_grid_alone() -> None:
+    cal, _ = _session(["base", "pan-14"])
+    plain = board_frame(scenery(0), VIEWS["pan"], line_contrast=0.0, crossing_contrast=0.0)
+    cal.add_frame(plain, frame_id="plain")
+    before = list(cal.failures)
+    # pan-14 has no image to retry with; plain has no grid lines, which a retry cannot change.
+    assert cal.retry_failed({"plain": plain}) == []
+    assert cal.failures == before
+
+
+def test_retry_that_still_fails_keeps_one_failure_with_the_latest_attempts() -> None:
+    cal, _ = _session(["base", "pan-14"])
+    assert cal.retry_failed({"pan-14": _frame("pan-14")}) == []
+    assert [f.frame_id for f in cal.failures] == ["pan-14"]
+    assert cal.failures[0].reason == "registration-failed"
+
+
 def test_duplicate_frame_id_is_refused() -> None:
     cal, _ = _session(["base"])
     r = cal.add_frame(_frame("pan"), frame_id="base")

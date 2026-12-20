@@ -2,7 +2,7 @@
 
     tvw-detect grid <image> [--reference <grid-off>] [--config file.json] [--out DIR]
     tvw-detect calibrate <frames...> [--reference F] [--config file.json]
-                         [--calibration-config file.json] [--out DIR]
+                         [--calibration-config file.json] [--no-retry] [--out DIR]
 
 ``grid`` prints the grid model, or the refusal, as JSON on stdout. Writes ``<stem>.grid.json``
 (the same JSON plus the raw frame's path) and, when found, ``<stem>.grid-overlay.png`` into
@@ -10,7 +10,8 @@
 1 bad input, 64 usage.
 
 ``calibrate`` places the frames in one board frame anchored to the reference (default: the first
-frame listed), writes the calibration profile ``calibration.json`` and a
+frame listed), then retries the frames whose registration failed until a pass places none
+(``--no-retry`` skips that), writes the calibration profile ``calibration.json`` and a
 ``<stem>.board-overlay.png`` with board (u, v) labels per calibrated frame into ``--out``, and
 prints a summary as JSON. Exit codes: 0 all frames calibrated, 2 some failed (listed on stderr),
 1 bad input, 64 usage.
@@ -77,6 +78,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--calibration-config", type=Path, help="JSON object of CalibrationConfig overrides"
     )
     c.add_argument(
+        "--no-retry",
+        action="store_true",
+        help="do not retry frames whose registration failed once later frames are placed",
+    )
+    c.add_argument(
         "--out", type=Path, default=DEFAULT_OUT, help=f"output folder (default {DEFAULT_OUT})"
     )
     return parser
@@ -137,19 +143,29 @@ def _run_calibrate(args: argparse.Namespace) -> int:
     cal = BoardCalibration(cal_cfg, grid_cfg)
     args.out.mkdir(parents=True, exist_ok=True)
     overlays: dict[str, str] = {}
+    by_stem = {f.stem: images[f] for f in frames}
+
+    def write_overlay(fc: FrameCalibration) -> None:
+        path = args.out / f"{fc.frame_id}.board-overlay.png"
+        save_rgb(path, render_board_overlay(by_stem[fc.frame_id], fc))
+        overlays[fc.frame_id] = str(path)
+
+    stopped = False
     for i, f in enumerate(frames):
         result = cal.add_frame(images[f], frame_id=f.stem, path=f)
         if isinstance(result, FrameCalibration):
-            path = args.out / f"{f.stem}.board-overlay.png"
-            save_rgb(path, render_board_overlay(images[f], result))
-            overlays[result.frame_id] = str(path)
+            write_overlay(result)
         elif i == 0 and args.reference is not None:
             # An explicit reference that cannot calibrate anchors nothing: stop here.
             print(
                 f"tvw-detect: reference {f} did not calibrate: {result.reason}: {result.detail}",
                 file=sys.stderr,
             )
+            stopped = True
             break
+    if not stopped and not args.no_retry:
+        for fc in cal.retry_failed(by_stem):
+            write_overlay(fc)
     profile = args.out / "calibration.json"
     cal.save(profile)
     attempted = {fr.frame_id for fr in cal.frames.values()} | {x.frame_id for x in cal.failures}

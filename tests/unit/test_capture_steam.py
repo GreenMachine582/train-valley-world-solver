@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -102,9 +103,19 @@ class TestFindSteamApp:
         text = '"AppState" { "appid" "1" "installdir" "Train Valley World" }'
         assert find_steam_app(_install(tmp_path, manifest=text)) is None
 
-    def test_windows_style_path(self) -> None:
-        # Parsed as a path only; the folder doesn't exist on this machine.
-        assert find_steam_app(r"Z:\nowhere\steamapps\common\G\G.exe") is None
+    @pytest.mark.skipif(sys.platform != "win32", reason="backslash paths are only paths on Windows")
+    def test_windows_style_path(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # The drive need not exist, and must not be touched: a real lookup on a disconnected
+        # network drive blocks for 20-60 s. Record the folder that would be globbed instead.
+        globbed: list[Path] = []
+
+        def fake_glob(self: Path, pattern: str) -> list[Path]:
+            globbed.append(self)
+            return []
+
+        monkeypatch.setattr(Path, "glob", fake_glob)
+        assert find_steam_app(r"Z:\nowhere\SteamApps\Common\G\G.exe") is None
+        assert globbed == [Path("Z:/nowhere/SteamApps")]
 
 
 class TestDetectEngine:

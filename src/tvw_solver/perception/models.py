@@ -64,9 +64,22 @@ class GridDetectionConfig:
     min_lines_per_family: int = 4
     min_inlier_ratio: float = 0.7
     max_rms_px: float = 1.2
-    # Matched over predicted lattice points inside the region: a lattice at half the true step
-    # matches at most about half of its predictions.
-    min_coverage: float = 0.6
+    # Hull coverage: matched over predicted lattice points inside the region. Not gated by
+    # default since EXP-006: it also counts crossings hidden by buildings, hills, clouds and
+    # locked ground, so it fell to 0.48-0.58 on correct wide-zoom lattices, while a half-step
+    # lattice can still reach 0.53. Kept so an older profile's config reproduces its results.
+    min_coverage: float = 0.0
+    # Neighbour coverage: matched over predicted lattice points inside the region that have at
+    # least `coverage_neighbours` of their 8 lattice neighbours matched. Occluded patches drop
+    # out; a lattice at half the true step on either axis scores 0, because its matched points
+    # never have more than 2 matched neighbours and its unmatched in-between points have 4-6.
+    min_neighbour_coverage: float = 0.6
+    coverage_neighbours: int = 4
+    # Longer over shorter lattice step at the lattice centre. The grid's two steps were within
+    # 1.07x of each other on every accepted frame in EXP-003 to EXP-006; a basis that mixes the
+    # families, such as (u + v, v), has the same crossings but one step about 1.5x the other
+    # (EXP-006, pan-004 over locked ground). No coverage measure can see that, so it is checked.
+    max_step_ratio: float = 1.25
     # The fitted u and v axes must run along the measured line families (degrees).
     max_axis_angle_error_deg: float = 6.0
     # Mean darkening on the lattice lines relative to cell interiors (grey levels of 255).
@@ -141,6 +154,9 @@ class GridConfidence:
     line_contrast: float  # grey levels: mean(cell interiors) - mean(on lattice lines)
     coverage: float  # matched / predicted lattice points inside the board region
     axis_angle_error_deg: float  # largest angle between a fitted axis and its line family
+    # matched / predicted points inside the region with enough matched lattice neighbours
+    neighbour_coverage: float = 0.0
+    step_ratio: float = 1.0  # longer / shorter lattice step at the lattice centre
 
 
 @dataclass(frozen=True)

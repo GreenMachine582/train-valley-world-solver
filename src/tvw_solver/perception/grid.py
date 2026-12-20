@@ -555,6 +555,7 @@ def _finish(
     matched_keys = {(int(a), int(b)) for a, b in fit.uv}
     on_edge = np.array([(int(a), int(b)) in matched_keys for a, b in grid], dtype=bool)
     predicted = int((inside | on_edge).sum())
+    neighbour_cov = neighbour_coverage(fit.uv, inside, cfg.coverage_neighbours)
     axis_error = _axis_angle_error(fit)
     conf = GridConfidence(
         points=len(fit.uv),
@@ -566,6 +567,8 @@ def _finish(
         line_contrast=round(contrast, 3),
         coverage=round(len(fit.uv) / max(predicted, 1), 4),
         axis_angle_error_deg=round(axis_error, 3),
+        neighbour_coverage=round(neighbour_cov, 4),
+        step_ratio=round(_step_ratio(fit), 4),
     )
     measured = {**fit.measured, **conf.__dict__, "grid_frame": grid_frame}
     failure = _acceptance(conf, cfg)
@@ -601,6 +604,44 @@ def _finish(
     )
 
 
+def neighbour_coverage(
+    uv: NDArray[np.int64], inside: NDArray[np.bool_], min_neighbours: int
+) -> float:
+    """Matched over predicted lattice points that have at least ``min_neighbours`` of their 8
+    lattice neighbours matched.
+
+    ``uv`` are the matched lattice points; ``inside`` flags, for every point of the bounding
+    box ``u_min..u_max`` x ``v_min..v_max`` (row-major in v, then u, as `np.meshgrid` gives),
+    whether it is predicted inside the board region. Matched points always count as predicted.
+    A patch of ground with no visible crossings (a building, a cloud) drops out except at its
+    rim, so this does not fall as more of the view is occluded. A lattice at half the true step
+    on either axis scores 0 (EXP-006).
+    """
+    u0, v0 = uv.min(axis=0)
+    u1, v1 = uv.max(axis=0)
+    w, h = int(u1 - u0 + 1), int(v1 - v0 + 1)
+    matched = np.zeros((h + 2, w + 2), dtype=bool)
+    matched[uv[:, 1] - v0 + 1, uv[:, 0] - u0 + 1] = True
+    count = np.zeros((h, w), dtype=np.int64)
+    for dv in (-1, 0, 1):
+        for du in (-1, 0, 1):
+            if du or dv:
+                count += matched[1 + dv : 1 + dv + h, 1 + du : 1 + du + w]
+    core = matched[1:-1, 1:-1]
+    predicted = (inside.reshape(h, w) | core) & (count >= min_neighbours)
+    n = int(predicted.sum())
+    return float(core[predicted].sum()) / n if n else 0.0
+
+
+def _step_ratio(fit: _Fit) -> float:
+    """Longer over shorter lattice step (pixels) at the lattice centre: about 1 for the grid's
+    own basis, about 1.5 for a basis that mixes the families such as (u + v, v)."""
+    c = fit.uv.mean(axis=0)
+    p = lattice.apply_homography(fit.homography, np.array([c, c + [1.0, 0.0], c + [0.0, 1.0]]))
+    a, b = float(np.linalg.norm(p[1] - p[0])), float(np.linalg.norm(p[2] - p[0]))
+    return max(a, b) / max(min(a, b), 1e-9)
+
+
 def _axis_angle_error(fit: _Fit) -> float:
     """Largest angle (degrees) between the fitted u/v axes at the lattice centre and the
     measured line-family directions. A basis that mixes the families (e.g. u + v) fails here."""
@@ -628,12 +669,20 @@ def _acceptance(c: GridConfidence, cfg: GridDetectionConfig) -> str | None:
         (c.rms_px <= cfg.max_rms_px, f"rms {c.rms_px} px > {cfg.max_rms_px}"),
         (c.coverage >= cfg.min_coverage, f"coverage {c.coverage} < {cfg.min_coverage}"),
         (
+            c.neighbour_coverage >= cfg.min_neighbour_coverage,
+            f"neighbour coverage {c.neighbour_coverage} < {cfg.min_neighbour_coverage}",
+        ),
+        (
             c.axis_angle_error_deg <= cfg.max_axis_angle_error_deg,
             f"axis angle error {c.axis_angle_error_deg} deg > {cfg.max_axis_angle_error_deg}",
         ),
         (
             c.line_contrast >= cfg.min_line_contrast,
             f"line contrast {c.line_contrast} < {cfg.min_line_contrast}",
+        ),
+        (
+            c.step_ratio <= cfg.max_step_ratio,
+            f"step ratio {c.step_ratio} > {cfg.max_step_ratio}: the basis mixes the line families",
         ),
     )
     for ok, msg in checks:

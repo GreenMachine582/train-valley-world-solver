@@ -95,10 +95,62 @@ library.
 DXGI duplication for exclusive full screen. Whether the game runs in exclusive full screen, where GDI grabs may
 come back black, is unknown until EXP-001.
 
+## 🧮 ADR-005 — Image processing: numpy and OpenCV (headless)
+
+**Status:** Accepted (2026-12-20)
+
+**Context:** Board detection (`perception/`, [architecture.md](architecture.md#perception)) works on saved
+1440 x 1080 frames: it needs to decode PNGs, filter whole images (Gaussian blur, second derivatives, oriented
+smoothing, local maxima), estimate a global shift between two frames, and draw overlays. AGENTS.md rule 10
+asks for a feasibility test before adding a large dependency. The capture side has none of this: its PNG code
+only encodes.
+
+**Options:**
+
+1. Pure numpy: array maths and FFTs are there, but separable and oriented convolutions, morphology, phase
+   correlation, PNG decoding (zlib plus the five PNG row filters) and line drawing would all be written and
+   maintained here, and per-pixel Python loops would be slow on 1.5 Mpx frames.
+2. numpy plus [`opencv-python-headless`](https://pypi.org/project/opencv-python-headless/) (no GUI modules, so
+   no Qt or X libraries on Linux CI).
+3. scikit-image or SciPy: comparable filters, but more packages to pull in for the same operations. Not
+   measured.
+
+**Evidence:** measured on 2026-12-20 on the Windows 11 machine of EXP-001 (Python 3.12.16, uv), in this
+branch's venv:
+
+| Measure | numpy 2.5.5 | opencv-python-headless 5.1.0.95 |
+|---|---|---|
+| Wheel, win_amd64 | 12.6 MB | 47.8 MB |
+| Wheel, manylinux x86_64 (CI) | 15.7 MB | 57.7 MB (manylinux2014) / 63.7 MB (manylinux_2_28) |
+| Installed on Windows | 22 MB + 21 MB `numpy.libs` | 126 MB (`cv2/`) |
+| `python -X importtime`, cumulative | 172–238 ms (3 runs) | `import cv2` incl. numpy: 546 ms first run, 208–287 ms after |
+
+- The venv grew from 76 MB to 244 MB.
+- The feasibility call, `cv2.Canny(gray, 50, 150)` then `cv2.HoughLinesP(edges, 1, pi/180, 80,
+  minLineLength=40, maxLineGap=5)` on the grey `grid-on-001` frame (1440 x 1080), took 48 ms and returned 93
+  segments. The detector ended up not using Canny or Hough (EXP-003): it uses `GaussianBlur`, `Sobel`,
+  `filter2D`, `dilate`, `phaseCorrelate`, `warpAffine`, `imdecode`/`imencode`, `line` and `polylines`. A full
+  single-frame detection takes 0.4–0.6 s per frame here.
+- CI (ubuntu-latest) installs both from the lock and runs the same tests, which proves the Linux wheels.
+
+**Decision:** Add `numpy>=2.5` and `opencv-python-headless>=5.1` as runtime dependencies (the lower bounds are
+the versions tested, nothing older was tried). All OpenCV calls in
+perception live in `perception/filters.py` (plus drawing in `perception/overlay.py`); the geometry
+(homographies, RANSAC, lattice growth, polygons) is pure numpy in `perception/lattice.py`, so it is testable on
+plain arrays and could move to another image library unchanged.
+
+**Typing:** mypy strict needs neither a stubs package nor an override: OpenCV 5.1's wheel ships its own stubs
+(`cv2/__init__.pyi` and `py.typed`), and numpy arrays are typed with `numpy.typing.NDArray`.
+
+**Consequences:** About 60–80 MB of wheels per install and some 200–550 ms of import time, paid only by code
+that imports `tvw_solver.perception` (capture and `tvw-recon` do not). OpenCV also offers what later perception
+steps are likely to need (template matching, contours, colour conversion) without another dependency. The
+headless build cannot open windows (`cv2.imshow`); overlays are written to files instead.
+
 ## 📝 Future decisions to record
 
 - Input backend (the capture backend is ADR-004).
-- CV/OCR stack.
+- OCR stack (image processing is ADR-005).
 - Model framework and model-serving approach.
 - Board representation.
 - Planner formulation and optimisation objectives.

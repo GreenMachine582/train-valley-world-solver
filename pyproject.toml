@@ -11,8 +11,8 @@ license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
   "mss>=10.2",  # screen grabs; chosen over Pillow ImageGrab in ADR-004 (docs/decisions.md)
-  "numpy>=2.0",  # image arrays and lattice geometry (ADR-005)
-  "opencv-python-headless>=4.10",  # image filters for perception (ADR-005)
+  "numpy>=2.5",  # image arrays and lattice geometry (ADR-005)
+  "opencv-python-headless>=5.1",  # image filters for perception (ADR-005)
 ]
 
 [project.optional-dependencies]

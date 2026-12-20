@@ -1,6 +1,9 @@
 [project]
 name = "train-valley-world-solver"
-version = "0.0.0"
+# The version lives in src/tvw_solver/__init__.py, which release-please bumps (an extra file in
+# .repo-kit.toml). A static version here would go stale in uv.lock on every release PR and fail
+# `uv sync --locked`; uv records no version for a dynamic one.
+dynamic = ["version"]
 description = "Autonomous perception, planning and verified execution for the Windows game Train Valley World"
 readme = "README.md"
 license = "MIT"
@@ -19,6 +22,9 @@ tvw-recon = "tvw_solver.recon_cli:main"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/tvw_solver/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/tvw_solver"]

@@ -12,7 +12,8 @@ has the evidence):
    homography rejects matches that disagree with one screen motion, and each surviving match
    is mapped into both lattices: on the ground plane the two lattice coordinates of one point
    differ by the same integer (du, dv). The votes for each integer offset decide; a weak, split
-   or noisy vote is a `RegistrationFailed`, never a guess.
+   or noisy vote is a `RegistrationFailed`, never a guess. The first stage alone,
+   `screen_motion`, needs no grid lines and measures how far two frames overlap (EXP-005).
 3. `BoardCalibration` anchors the board frame to a reference frame: board (u, v) are the
    reference's canonical lattice coordinates. Each added frame is detected, canonicalised and
    registered against the reference, or failing that against the last frame that calibrated,
@@ -346,14 +347,49 @@ def register(
     )
 
 
-def register_lattices(
-    h_a: Matrix,
+@dataclass(frozen=True, eq=False)
+class ScreenMotion:
+    """One screen homography between two frames, and the feature matches that agree with it.
+
+    The first stage of registration, which needs no grid lines: ORB features (HUD margins
+    masked), Lowe's ratio test and a seeded RANSAC homography, accepted on the same
+    ``min_matches`` and ``min_inliers`` as `register`. A pan over ground with buildings and
+    hills is not one homography (parallax), so ``homography`` is only trustworthy near the
+    inliers (EXP-005); the inlier pairs are what registration votes with.
+    """
+
+    keypoints: tuple[int, int]  # ORB keypoints in frame a and frame b
+    matches: int  # ratio-test matches
+    homography: Matrix  # frame a pixels -> frame b pixels
+    points_a: NDArray[np.float64]  # inlier matches, frame a pixels (n x 2)
+    points_b: NDArray[np.float64]  # the same matches in frame b
+    found: Literal[True] = True
+
+    @property
+    def inliers(self) -> int:
+        return len(self.points_a)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "found": True,
+            "keypoints": list(self.keypoints),
+            "matches": self.matches,
+            "inliers": self.inliers,
+            "homography": [list(r) for r in _as_tuple(self.homography)],
+        }
+
+
+def screen_motion(
     gray_a: filters.FloatImage,
-    h_b: Matrix,
     gray_b: filters.FloatImage,
-    cfg: CalibrationConfig,
-) -> LatticeOffset | RegistrationFailed:
-    """`register` on canonical lattice homographies and grey frames (no canonical check)."""
+    config: CalibrationConfig | None = None,
+) -> ScreenMotion | RegistrationFailed:
+    """The screen motion from grey frame a to grey frame b, or a refusal with the counts.
+
+    Refusal reasons are registration's first three: ``too-few-matches``, ``no-screen-motion``
+    and ``too-few-inliers``.
+    """
+    cfg = config or CalibrationConfig()
     pa, da = filters.orb_features(
         gray_a,
         feature_mask(gray_a.shape, cfg),
@@ -395,10 +431,36 @@ def register_lattices(
             f"{int(inl.sum())} matches agree on one screen motion < {cfg.min_inliers}",
             measured,
         )
+    return ScreenMotion(
+        keypoints=(len(pa), len(pb)),
+        matches=len(pairs),
+        homography=np.asarray(screen, dtype=np.float64),
+        points_a=np.asarray(xa[inl], dtype=np.float64),
+        points_b=np.asarray(xb[inl], dtype=np.float64),
+    )
+
+
+def register_lattices(
+    h_a: Matrix,
+    gray_a: filters.FloatImage,
+    h_b: Matrix,
+    gray_b: filters.FloatImage,
+    cfg: CalibrationConfig,
+) -> LatticeOffset | RegistrationFailed:
+    """`register` on canonical lattice homographies and grey frames (no canonical check)."""
+    motion = screen_motion(gray_a, gray_b, cfg)
+    if isinstance(motion, RegistrationFailed):
+        return motion
+    screen = motion.homography
+    measured: dict[str, Any] = {
+        "keypoints": list(motion.keypoints),
+        "matches": motion.matches,
+        "inliers": motion.inliers,
+    }
 
     # Each inlier match in both lattices. On the ground plane the difference is the offset.
-    ba = lattice.apply_homography(np.linalg.inv(h_a), xa[inl])
-    bb = lattice.apply_homography(np.linalg.inv(h_b), xb[inl])
+    ba = lattice.apply_homography(np.linalg.inv(h_a), motion.points_a)
+    bb = lattice.apply_homography(np.linalg.inv(h_b), motion.points_b)
     d = bb - ba
 
     design = np.hstack([ba, np.ones((len(ba), 1))])
@@ -449,7 +511,7 @@ def register_lattices(
     # Medians over every inlier: features off the ground plane (buildings, hill tops) are
     # displaced by parallax when the camera moves, so a mean would be pulled by a few of them.
     resid = float(np.median(np.linalg.norm(d - off, axis=1)))
-    resid_px = float(np.median(lattice.residuals(h_b, ba + off, xb[inl])))
+    resid_px = float(np.median(lattice.residuals(h_b, ba + off, motion.points_b)))
     measured.update(
         {
             "fractional_offset": np.round(frac, 4).tolist(),
@@ -472,9 +534,9 @@ def register_lattices(
             measured,
         )
     evidence = RegistrationEvidence(
-        keypoints=(len(pa), len(pb)),
-        matches=len(pairs),
-        inliers=int(inl.sum()),
+        keypoints=motion.keypoints,
+        matches=motion.matches,
+        inliers=motion.inliers,
         votes=votes,
         second_offset=second,
         second_votes=second_votes,
@@ -494,7 +556,7 @@ def register_lattices(
         best[0],
         best[1],
         n_sup,
-        int(inl.sum()),
+        motion.inliers,
         resid,
         extra={"event": "registration_found", "offset": list(best), "supporting": n_sup},
     )

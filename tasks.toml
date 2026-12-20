@@ -10,7 +10,10 @@
 #
 # Check it with `rk tasks check`. Every key: https://github.com/GreenMachine582/repo-kit/blob/main/docs/tasks.md
 #
-# The phases follow docs/roadmap.md. Each phase's tasks wait on every task of the phase before it.
+# The phases follow docs/roadmap.md. Each phase's tasks wait on every task of the phase before it,
+# with one exception: Phase 1 (perception) waits only on the Phase 0 tasks it needs (the environment
+# and the board/UI geometry), and Phase 2 (modelling and planning) waits on the rest of Phase 0
+# (screens, actions, rules and the mechanics reference) as well as Phase 1.
 # Tasks that need someone at the live game (playing, observing, recording) are owned by `you`.
 
 schema = 1
@@ -32,6 +35,9 @@ type = "docs"
 phase = "p0-recon"
 owner = "you"
 size = "s"
+# EXP-001 records the platform, resolution, scaling and graphics settings; `tvw-recon env` records the
+# Steam build (16681853) as the game version's source.
+status = "done"
 acceptance = [
   "Game version, platform, resolution, display scaling and graphics settings are recorded in an experiment log entry",
 ]
@@ -53,6 +59,8 @@ title = "Identify board geometry, UI elements and objective information"
 type = "docs"
 phase = "p0-recon"
 owner = "you"
+# EXP-001 documents the diamond grid, the HUD, toolbar and objectives with the frames they come from.
+status = "done"
 acceptance = [
   "The observed board geometry, UI elements and visible objective information are documented with the screenshots they come from",
 ]
@@ -92,6 +100,22 @@ acceptance = [
   "Every stated mechanic cites its evidence; unconfirmed mechanics are listed as unknown",
 ]
 
+[[tasks]]
+id = "capture-missing-screens"
+title = "Capture the screens and states EXP-001 missed"
+type = "docs"
+phase = "p0-recon"
+owner = "you"
+summary = """
+EXP-001's gaps, with `tvw-recon hotkey`: win and fail results screens, a train moving and delivering
+(with the objective counter changing), bridge and signal placement, camera pan and zoom, a refused
+placement, the main menu and level select, the in-game version, and what mode the game really runs in
+(Settings says exclusive fullscreen; the frames show a 1440x1080 window).
+"""
+acceptance = [
+  "Each listed screen or state has a frame referenced from an experiment log entry, or is recorded as not reachable",
+]
+
 # ---------------------------------------------------------------------------
 # Phase 1: Capture and perception baseline
 # ---------------------------------------------------------------------------
@@ -110,9 +134,22 @@ phase = "p1-perception"
 # Pulled forward as a Phase 0 recon aid: `tvw-recon` records the screenshots and environment that
 # Phase 0's tasks need, so this no longer waits on them.
 depends_on = []
+status = "done"
 acceptance = [
   "The capture module finds the game window and returns timestamped frames behind a typed interface",
   "Capture failures and stale frames are detected and reported",
+]
+
+[[tasks]]
+id = "release-0-1-0"
+title = "Cut release 0.1.0"
+type = "chore"
+phase = "p1-perception"
+owner = "you"
+depends_on = ["window-capture"]
+summary = "Merge release-please's PR (#2, `chore(main): release 0.1.0`): the package skeleton and the recon tools."
+acceptance = [
+  "v0.1.0 is tagged and published on the Releases page",
 ]
 
 [[tasks]]
@@ -120,7 +157,7 @@ id = "board-calibration"
 title = "Calibrate board-to-screen coordinate transforms"
 type = "feat"
 phase = "p1-perception"
-depends_on = ["record-test-environment", "capture-reference-screens", "identify-board-and-ui", "test-player-actions", "probe-rules-and-failures", "mechanics-reference"]
+depends_on = ["record-test-environment", "identify-board-and-ui", "window-capture"]
 acceptance = [
   "Board-to-screen transforms are derived from calibration, not hard-coded, and covered by tests on saved frames",
 ]
@@ -130,7 +167,7 @@ id = "board-detection"
 title = "Detect board bounds and candidate grid or positions"
 type = "feat"
 phase = "p1-perception"
-depends_on = ["record-test-environment", "capture-reference-screens", "identify-board-and-ui", "test-player-actions", "probe-rules-and-failures", "mechanics-reference"]
+depends_on = ["record-test-environment", "identify-board-and-ui", "window-capture"]
 acceptance = [
   "Board bounds and candidate positions are detected on saved frames, with confidence values",
 ]
@@ -140,7 +177,7 @@ id = "cv-object-detection"
 title = "Prototype OpenCV-based object and tile detection"
 type = "feat"
 phase = "p1-perception"
-depends_on = ["record-test-environment", "capture-reference-screens", "identify-board-and-ui", "test-player-actions", "probe-rules-and-failures", "mechanics-reference"]
+depends_on = ["record-test-environment", "identify-board-and-ui", "window-capture"]
 acceptance = [
   "A classical CV detector returns observations with confidence and provenance, measured against labelled saved frames",
 ]
@@ -150,7 +187,7 @@ id = "ocr-where-needed"
 title = "Add OCR only where text extraction is necessary"
 type = "feat"
 phase = "p1-perception"
-depends_on = ["record-test-environment", "capture-reference-screens", "identify-board-and-ui", "test-player-actions", "probe-rules-and-failures", "mechanics-reference"]
+depends_on = ["record-test-environment", "identify-board-and-ui", "window-capture"]
 acceptance = [
   "Each OCR use is justified by a text value the solver needs, and its dependency passes a small feasibility test",
 ]
@@ -160,7 +197,7 @@ id = "annotated-captures"
 title = "Save annotated screenshots with confidence information"
 type = "feat"
 phase = "p1-perception"
-depends_on = ["record-test-environment", "capture-reference-screens", "identify-board-and-ui", "test-player-actions", "probe-rules-and-failures", "mechanics-reference"]
+depends_on = ["record-test-environment", "identify-board-and-ui", "window-capture"]
 acceptance = [
   "Raw frames are saved next to their annotations and confidence values for debugging",
 ]
@@ -180,7 +217,7 @@ id = "level-models"
 title = "Define typed map, station, objective and constraint models"
 type = "feat"
 phase = "p2-offline-solver"
-depends_on = ["window-capture", "board-calibration", "board-detection", "cv-object-detection", "ocr-where-needed", "annotated-captures"]
+depends_on = ["window-capture", "board-calibration", "board-detection", "cv-object-detection", "ocr-where-needed", "annotated-captures", "capture-reference-screens", "test-player-actions", "probe-rules-and-failures", "mechanics-reference", "capture-missing-screens"]
 acceptance = [
   "Typed models cover what the mechanics reference confirms, and represent uncertain cells explicitly",
 ]
@@ -190,7 +227,7 @@ id = "map-graph"
 title = "Build a graph representation from map data"
 type = "feat"
 phase = "p2-offline-solver"
-depends_on = ["window-capture", "board-calibration", "board-detection", "cv-object-detection", "ocr-where-needed", "annotated-captures"]
+depends_on = ["window-capture", "board-calibration", "board-detection", "cv-object-detection", "ocr-where-needed", "annotated-captures", "capture-reference-screens", "test-player-actions", "probe-rules-and-failures", "mechanics-reference", "capture-missing-screens"]
 acceptance = [
   "Map data converts to a connectivity graph, with unit tests on synthetic maps",
 ]
@@ -200,7 +237,7 @@ id = "baseline-planner"
 title = "Implement a baseline path and network planner"
 type = "feat"
 phase = "p2-offline-solver"
-depends_on = ["window-capture", "board-calibration", "board-detection", "cv-object-detection", "ocr-where-needed", "annotated-captures"]
+depends_on = ["window-capture", "board-calibration", "board-detection", "cv-object-detection", "ocr-where-needed", "annotated-captures", "capture-reference-screens", "test-player-actions", "probe-rules-and-failures", "mechanics-reference", "capture-missing-screens"]
 acceptance = [
   "A deterministic planner returns an ordered plan with predicted state transitions for known test maps",
 ]
@@ -210,7 +247,7 @@ id = "plan-feasibility-scoring"
 title = "Add feasibility checks and objective scoring"
 type = "feat"
 phase = "p2-offline-solver"
-depends_on = ["window-capture", "board-calibration", "board-detection", "cv-object-detection", "ocr-where-needed", "annotated-captures"]
+depends_on = ["window-capture", "board-calibration", "board-detection", "cv-object-detection", "ocr-where-needed", "annotated-captures", "capture-reference-screens", "test-player-actions", "probe-rules-and-failures", "mechanics-reference", "capture-missing-screens"]
 acceptance = [
   "Invalid plans are rejected with a reason, and plans are scored against the configured criteria file",
 ]
@@ -220,7 +257,7 @@ id = "synthetic-fixtures"
 title = "Create synthetic map fixtures and unit tests"
 type = "test"
 phase = "p2-offline-solver"
-depends_on = ["window-capture", "board-calibration", "board-detection", "cv-object-detection", "ocr-where-needed", "annotated-captures"]
+depends_on = ["window-capture", "board-calibration", "board-detection", "cv-object-detection", "ocr-where-needed", "annotated-captures", "capture-reference-screens", "test-player-actions", "probe-rules-and-failures", "mechanics-reference", "capture-missing-screens"]
 acceptance = [
   "Synthetic fixtures cover solvable and unsolvable maps, and the planner's results on them are reproducible",
 ]

@@ -203,3 +203,29 @@ was not in the foreground:
   files from this entry, and commit chosen screenshots elsewhere deliberately. The window title
   `Train Valley World` was confirmed in this session. The sidecar's `environment.game.file_version` is read from the game
   executable, or is `"unknown"`.
+
+---
+
+## 🧩 EXP-002 — Grid-on/grid-off pairs
+
+- **Status:** Captured. Not analysed here; the grid-detection spike (EXP-003) uses these frames.
+- **Date:** 2026-12-20, 01:46:39–01:49:36 UTC.
+- **Game version:** Steam build 16681853 (app 2244470), from `tvw-recon env`'s appmanifest reading. The in-game
+  version is still not captured.
+- **Level / scenario:** the same session as EXP-001's level is assumed but not confirmed.
+- **Environment:** as EXP-001: Windows 11 Pro 10.0.26300, primary monitor 3440 x 1440 at 100% scaling. Same
+  1440 x 1080 client area, though the window had moved to (229, 63) (sidecars).
+- **Question / hypothesis:** the grid lines the game draws in build modes (user-reported, partly seen in EXP-001)
+  can anchor board detection if a frame without them is available at the same camera position.
+- **Setup:** `tvw-recon hotkey --labels grid-off,grid-on`. Ctrl+Alt+S alternates the label and records
+  `sequence.pair_index` in each sidecar.
+- **Procedure:** the user pressed the hotkey with no build tool selected, entered a build mode, and pressed it
+  again, at several camera positions.
+- **Observed result:** 18 grid-off and 17 grid-on frames (17 complete pairs, `grid-off-018` unpaired), 1440 x 1080,
+  about 50 MB in all. Pair intervals were 1.5–17.8 s. Whether the camera stayed still within each pair, and which
+  build mode each grid-on frame used, was not recorded.
+- **Screenshots / artefacts:** six pairs in [evidence/exp-002](evidence/exp-002/index.md). The rest stay in the
+  git-ignored `experiments/recon/2026-12-20/` on the capture machine.
+- **Conclusion:** enough paired data to start grid detection offline.
+- **Follow-up:** EXP-003 measures, per pair, whether the camera moved and how strong the grid signal is.
+  Record the build mode in the label next time (for example `--labels grid-off,grid-on-track`).

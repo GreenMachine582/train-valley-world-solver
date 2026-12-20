@@ -1,0 +1,132 @@
+{
+  "schema": 2,
+  "label": "grid-on-001",
+  "sequence": {
+    "index": 2,
+    "cycle": [
+      "grid-off",
+      "grid-on"
+    ],
+    "cycle_position": 1,
+    "pair_index": 1
+  },
+  "session": "2026-12-20",
+  "image": "20261220T014649.985Z-grid-on-001.png",
+  "captured_at": "2026-12-20T01:46:49.985908+00:00",
+  "width": 1440,
+  "height": 1080,
+  "content_hash": "sha256:541766ebcfda6bb187fa183e6d4d2b904d53fb68050bbba43031e226fbcc9a66",
+  "region": "client",
+  "region_rect": {
+    "left": 230,
+    "top": 94,
+    "right": 1670,
+    "bottom": 1174,
+    "width": 1440,
+    "height": 1080
+  },
+  "window": {
+    "hwnd": 1313196,
+    "title": "Train Valley World",
+    "pid": 3532,
+    "minimised": false,
+    "foreground": true,
+    "geometry": {
+      "rect": {
+        "left": 229,
+        "top": 63,
+        "right": 1671,
+        "bottom": 1175,
+        "width": 1442,
+        "height": 1112
+      },
+      "client_rect": {
+        "left": 230,
+        "top": 94,
+        "right": 1670,
+        "bottom": 1174,
+        "width": 1440,
+        "height": 1080
+      },
+      "dpi": 96,
+      "scale": 1.0
+    }
+  },
+  "capture_backend": "mss 10.2.0",
+  "environment": {
+    "os": {
+      "platform": "Windows-11-10.0.26300-SP0",
+      "release": "11",
+      "version": "10.0.26300",
+      "edition": "Professional"
+    },
+    "display": {
+      "monitor_count": 2,
+      "primary_resolution": [
+        3440,
+        1440
+      ],
+      "primary_dpi": 96,
+      "primary_scale": 1.0,
+      "monitors": [
+        {
+          "rect": {
+            "left": 0,
+            "top": 0,
+            "right": 3440,
+            "bottom": 1440,
+            "width": 3440,
+            "height": 1440
+          },
+          "dpi": 96,
+          "scale": 1.0,
+          "primary": true
+        },
+        {
+          "rect": {
+            "left": -3440,
+            "top": 0,
+            "right": 0,
+            "bottom": 1440,
+            "width": 3440,
+            "height": 1440
+          },
+          "dpi": 96,
+          "scale": 1.0,
+          "primary": false
+        }
+      ],
+      "dpi_awareness": "per-monitor"
+    },
+    "game": {
+      "located_by": "window",
+      "window_title": "Train Valley World",
+      "pid": 3532,
+      "exe_path": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Train Valley World\\Train Valley World.exe",
+      "exe_file_version": "2022.3.49.5090843",
+      "exe_fixed_file_version": "2022.3.49.44571",
+      "exe_product_version": "2022.3.49f1 (4dae1bb8668d)",
+      "exe_product_name": "unknown",
+      "exe_company_name": "unknown",
+      "engine": "unity",
+      "engine_evidence": [
+        "UnityPlayer.dll",
+        "Train Valley World_Data/"
+      ],
+      "steam": {
+        "appid": "2244470",
+        "buildid": "16681853",
+        "name": "Train Valley World",
+        "manifest": "appmanifest_2244470.acf"
+      },
+      "version": {
+        "value": "16681853",
+        "source": "steam-appmanifest",
+        "steam_appid": "2244470"
+      }
+    },
+    "python": "3.12.16",
+    "solver_version": "0.0.0"
+  },
+  "solver_version": "0.0.0"
+}

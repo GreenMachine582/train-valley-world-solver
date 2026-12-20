@@ -29,14 +29,37 @@ choice is [ADR-004](decisions.md#-adr-004--screen-capture-backend-mss).
 
 Interface:
 
-- `find_window(title_substring, system=None) -> WindowInfo | None`: the one visible, uncloaked window whose
-  title contains the text (case-insensitive), skipping this process's own windows. If several match and one
-  matches exactly, that one wins; otherwise it raises `AmbiguousWindowError` rather than guess.
+- `find_window(title_substring, system=None) -> WindowInfo | None`: the one visible window whose title
+  contains the text (case-insensitive), skipping this process's own windows. If several match and one
+  matches exactly, that one wins; otherwise it raises `AmbiguousWindowError` rather than guess. Cloaked
+  windows are skipped unless they are minimised: Windows 11 reported a minimised game window as DWM-cloaked
+  (at -32000,-32000), and it must be found so `capture_frame` can refuse it as minimised rather than report
+  "not found". A cloaked window that isn't minimised (on another virtual desktop, or a suspended app's) is
+  not on this desktop, so it stays excluded.
 - `capture_frame(window, *, grabber=None, session=None, region=CLIENT, require_foreground=True) -> Frame`
-- `environment_info(window=None, system=None) -> dict`: Windows version, monitors, primary resolution, DPI
-  scaling, process DPI awareness, the game executable's path and file version (or `"unknown"`), Python and
-  solver versions.
+- `environment_info(window=None, system=None, *, process_name=None, user_version=None) -> dict`: Windows
+  version, monitors, primary resolution, DPI scaling, process DPI awareness, the game executable's facts and
+  the game version (below), Python and solver versions.
 - `CaptureSession(last_hash)`: remembers the previous frame's content hash for stale-frame checks.
+
+The game facts (`environment.game`, `capture/environment.py` and `capture/steam.py`):
+
+- `located_by`: `window` (the matched window's process), `process-name` (no window matched, but exactly one
+  process has that exe file name; Toolhelp snapshot plus `QueryFullProcessImageNameW`), or `none`. `pid`.
+- `exe_path`, and the exe's version resource as the exe's: `exe_file_version` and `exe_product_version` (the
+  `StringFileInfo` strings, in the first language listed under `\VarFileInfo\Translation`),
+  `exe_product_name`, `exe_company_name`, and `exe_fixed_file_version` (`VS_FIXEDFILEINFO`, secondary: each
+  part is 16 bits, so a larger build number is cut). On the Steam install checked on 2026-12-20 these are
+  the **Unity player's**, not the game's: FileVersion `2022.3.49.5090843` (fixed info `2022.3.49.44571`, as
+  5090843 mod 65536 = 44571), ProductVersion `2022.3.49f1 (4dae1bb8668d)`, no ProductName or CompanyName.
+- `engine`: `unity` only when both `UnityPlayer.dll` and a `<exe stem>_Data/` folder sit next to the exe
+  (`engine_evidence` lists what was found), else `unknown`.
+- `steam`: when the exe is under `steamapps/common/<dir>`, the `steamapps/appmanifest_*.acf` whose
+  `installdir` is `<dir>` gives `appid`, `buildid` and `name` (a small KeyValues reader; the owner's account
+  id in the manifest is never recorded). Else `unknown`.
+- `version`: `{"value", "source"}` with source `user` (`--game-version`), else `steam-appmanifest` (the build
+  id, plus `steam_appid`), else `unknown`. The build id identifies a Steam build, not the version number shown
+  in the game; record that one with `--game-version` when it has been read from the game.
 
 Data contracts (frozen dataclasses in `capture/models.py`):
 
@@ -56,12 +79,33 @@ covers the window), a flat single-colour grab, a grab of the wrong size, and a s
 session's previous one.
 
 Seams for testing: `WindowSystem` (Win32 queries; `capture/win32.py`, `ctypes` only, imported lazily so the
-package imports on Linux) and `Grabber` (`MssGrabber`). Unit tests use fakes for both.
+package imports on Linux), `Grabber` (`MssGrabber`) and `HotkeySource` (`capture/win32_hotkeys.py`). Unit
+tests use fakes for all three; Windows-only smoke tests read real windows and register and release one unusual
+hotkey (no keys are pressed or simulated).
 
 `tvw-recon` (`src/tvw_solver/recon_cli.py`) wraps these for Phase 0: `tvw-recon capture` saves
 `<UTC timestamp>-<label>.png` and a JSON sidecar (frame metadata, window, environment, capture backend, solver
 version) into `experiments/recon/<session>/`, and `tvw-recon env` prints the environment as JSON. The default
-window title `Train Valley World` is an unverified assumption; pass `--window-title` to override it.
+window title `Train Valley World` is an unverified assumption; pass `--window-title` to override it. `env`
+falls back to the exe name `Train Valley World.exe` (`--process-name`) when no window matches. That name was
+seen on one Steam install and is unverified as a default.
+
+`tvw-recon hotkey` captures on a global hotkey (`capture/hotkeys.py`). It registers the capture key (default
+Ctrl+Alt+S) and the quit key (default Ctrl+Alt+Q) with `RegisterHotKey` (`MOD_NOREPEAT`, no window) and reads
+`WM_HOTKEY` in a `GetMessageW` loop on the same thread; a 250 ms thread timer lets Ctrl+C through. A
+registered hotkey is consumed system-wide, so the game never sees it: the defaults carry modifiers, and a
+bare letter, digit or space is refused. A key that another program holds fails with an error naming the key.
+Each press runs the same path as `capture` (find the window, foreground, blank and stale checks, the same
+session folder and sidecar), prints the saved path or the refusal, and beeps (`winsound.MessageBeep`, a
+different sound for a refusal; `--quiet` turns it off). A refusal never ends the session and doesn't advance
+the label: `--label p` gives `p-001`, `p-002`, ...; `--labels grid-off,grid-on` alternates `grid-off-001`,
+`grid-on-001`, `grid-off-002`, ... (with `--label` as a prefix if given). There is no `--allow-background`
+in hotkey mode. The quit key, Ctrl+C and errors all unregister both keys.
+
+Sidecar schema 2 (from schema 1): `environment.game` replaces `file_version` with the fields above, and the
+sidecar gains `sequence` (`index`, plus `cycle`, `cycle_position` and `pair_index` for a label cycle; `null`
+for `capture`). Schema 1 sidecars' `file_version` was the exe's 16-bit fixed file version, i.e. the Unity
+player's, cut.
 
 ### Perception
 

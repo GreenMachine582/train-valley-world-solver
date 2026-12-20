@@ -25,6 +25,7 @@ Done when one representative level can be described manually, the core UI states
 
 Done when repeated captures produce stable geometry, a static level can be represented as structured data, and detection errors can be inspected and measured.
 
+- [ ] **(you)** Cut release 0.2.0
 - [ ] **(any)** Make the slow Steam lookup test fast
 - [ ] **(any)** Close the calibration gaps EXP-006 left open
 - [ ] **(any)** Prototype OpenCV-based object and tile detection

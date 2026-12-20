@@ -165,6 +165,18 @@ acceptance = [
 ]
 
 [[tasks]]
+id = "release-0-2-0"
+title = "Cut release 0.2.0"
+type = "chore"
+phase = "p1-perception"
+owner = "you"
+depends_on = ["board-detection", "board-calibration", "calibration-end-to-end"]
+summary = "Merge release-please's PR (#9, `chore(main): release 0.2.0`): grid detection and board calibration."
+acceptance = [
+  "v0.2.0 is tagged and published on the Releases page",
+]
+
+[[tasks]]
 id = "slow-steam-test"
 title = "Make the slow Steam lookup test fast"
 type = "fix"

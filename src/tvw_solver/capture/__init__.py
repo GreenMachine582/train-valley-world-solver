@@ -6,8 +6,10 @@ before it queries any window. Importing this package does not touch any Windows 
 
 from tvw_solver.capture.backends import (
     Grabber,
+    HotkeySource,
     MssGrabber,
     WindowSystem,
+    default_hotkey_source,
     default_window_system,
 )
 from tvw_solver.capture.environment import UNKNOWN, environment_info
@@ -45,6 +47,7 @@ __all__ = [
     "Frame",
     "GrabSizeMismatchError",
     "Grabber",
+    "HotkeySource",
     "MonitorInfo",
     "MssGrabber",
     "RawWindow",
@@ -60,6 +63,7 @@ __all__ = [
     "WindowSystem",
     "WindowZeroSizeError",
     "capture_frame",
+    "default_hotkey_source",
     "default_window_system",
     "environment_info",
     "find_window",

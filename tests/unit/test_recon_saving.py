@@ -72,8 +72,9 @@ class TestSaveCapture:
     def test_sidecar_contents(self, tmp_path: Path) -> None:
         image, sidecar = _save(tmp_path)
         data = json.loads(sidecar.read_text(encoding="utf-8"))
-        assert data["schema"] == 1
+        assert data["schema"] == 2
         assert data["label"] == "main-menu"
+        assert data["sequence"] is None
         assert data["session"] == "s1"
         assert data["image"] == image.name
         assert data["captured_at"] == "2026-12-20T01:30:45.123456+00:00"

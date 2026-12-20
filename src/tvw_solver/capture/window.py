@@ -47,9 +47,17 @@ class CaptureSession:
 
 
 def _is_candidate(raw: RawWindow, needle: str, own_pid: int) -> bool:
+    """A visible, titled, matching window of another process that is minimised or uncloaked.
+
+    A minimised window is kept even when DWM reports it as cloaked (observed on Windows 11 for
+    a minimised game window, at -32000,-32000), so that capture reports it as minimised rather
+    than not found. A cloaked window that isn't minimised (on another virtual desktop, or a
+    suspended app's) stays excluded: it isn't on this desktop, and treating it as the game
+    could make a wrong window ambiguous with the right one.
+    """
     return (
         raw.visible
-        and not raw.cloaked
+        and (raw.minimised or not raw.cloaked)
         and raw.pid != own_pid
         and bool(raw.title)
         and needle in raw.title.casefold()
@@ -86,7 +94,9 @@ def find_window(
 ) -> WindowInfo | None:
     """Find the one visible window whose title contains ``title_substring`` (case-insensitive).
 
-    Cloaked windows and this process's own windows are skipped. When several windows match,
+    This process's own windows are skipped, and so are cloaked windows unless minimised
+    (``_is_candidate``). A minimised match is returned; ``capture_frame`` then refuses it with
+    ``WindowMinimisedError``. When several windows match,
     a single exact (case-insensitive) title match wins; otherwise ``AmbiguousWindowError`` is
     raised rather than guessing. Returns ``None`` when nothing matches.
     """
@@ -128,7 +138,7 @@ def _check_capturable(window: WindowInfo, rect: Rect, require_foreground: bool) 
     if require_foreground and not window.foreground:
         raise WindowNotForegroundError(
             f"window {window.title!r} is not in the foreground; bring it to the front "
-            "(e.g. with --delay) so no other window covers it"
+            "(with 'capture', use --delay) so no other window covers it"
         )
 
 

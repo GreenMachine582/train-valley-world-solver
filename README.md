@@ -75,7 +75,8 @@ game's objective model is understood.
 ### 📸 Recording a recon session
 
 `tvw-recon` saves a screenshot of the game window plus a JSON sidecar (window geometry, DPI, Windows version,
-monitors, game executable version, solver version) into `experiments/recon/<session>/`, which git ignores:
+monitors, the game exe's version resource, the game version and where it came from, solver version) into
+`experiments/recon/<session>/`, which git ignores:
 
 ```powershell
 .venv\Scripts\tvw-recon env --window-title "Train Valley World"
@@ -84,6 +85,24 @@ monitors, game executable version, solver version) into `experiments/recon/<sess
 
 The window title shown is a guess, not yet checked against the game. Use `--delay` to bring the game to the
 front: a window that isn't in the foreground is refused, because the grab would copy whatever covers it.
+`env` still records the exe when no window matches, by finding the process `Train Valley World.exe`
+(`--process-name`). The exe's own version is the Unity engine's, so the game version is taken from
+`--game-version` if you give it (read it from the game), else from the Steam build id, else `unknown`.
+
+For many shots, leave the game in front and use hotkey mode. Each press of the capture key saves a frame with
+the same checks as `capture`, prints the path (or why it was refused) and beeps; a refused press can just be
+repeated. The quit key or Ctrl+C in the terminal ends it:
+
+```powershell
+# level-01-001, level-01-002, ... on Ctrl+Alt+S; Ctrl+Alt+Q stops
+.venv\Scripts\tvw-recon hotkey --label level-01 --game-version 1.0.0
+
+# grid-off/grid-on pairs: grid-off-001, grid-on-001, grid-off-002, ...; toggle the grid between presses
+.venv\Scripts\tvw-recon hotkey --labels grid-off,grid-on --capture-key f9 --quit-key shift+f9
+```
+
+While it runs, the hotkeys are taken from every program: the game won't see them. Pick keys the game doesn't
+use (`--capture-key`, `--quit-key`, e.g. `ctrl+alt+s`, `f9`). `--quiet` turns the beeps off.
 Details are in [EXP-001](experiments/experiment-log.md#-exp-001--initial-reconnaissance) and
 [architecture.md](docs/architecture.md#capture).
 

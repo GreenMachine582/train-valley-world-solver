@@ -388,3 +388,127 @@ was not in the foreground:
   - Confirm with more frames that lattice cells are the game's placement cells (one frame so far).
   - Record which build mode is active when capturing (EXP-002 follow-up), and whether the lines appear in every
     build mode.
+
+---
+
+## 🧭 EXP-004 — Board calibration across camera moves
+
+- **Status:** Done, with gaps. The calibration module (`tvw-detect calibrate`,
+  [architecture.md](../docs/architecture.md#board-calibration-implemented)) is built on these findings. Only one
+  real pan-and-zoom was available; a deliberate pan and zoom sequence is still to be captured (follow-up).
+- **Date:** 2026-12-20. Offline: no input was sent to the game and nothing was captured.
+- **Game version:** Steam build 16681853 (EXP-002's sidecars). In-game version unknown.
+- **Level / scenario:** the EXP-002 frames (night-time level, "Las Vegas" and "HOLLYWOOD" in view; EXP-003).
+- **Environment:** 1440 x 1080 client area, Windows 11 Pro 10.0.26300, 100% scaling (sidecars). Python 3.12.16,
+  numpy 2.5.5, opencv-python-headless 5.1.0.95, solver 0.1.0, default `GridDetectionConfig` and
+  `CalibrationConfig` (both are written into every calibration profile).
+- **Question / hypothesis:** `detect_grid`'s lattice origin is arbitrary per frame, so after a pan or zoom the same
+  cell gets different (u, v). (1) Can the two line families be ordered and signed from screen geometry alone?
+  (2) Can two frames be registered to an integer lattice offset (du, dv), unambiguously, from the scenery? (3) Does
+  that work across zoom levels?
+- **Setup:** all 35 frames in the git-ignored `experiments/recon/2026-12-20/`. The frames that matter here are
+  committed: pair 16's grid-on and pair 1's grid-off frames in [evidence/exp-002](evidence/exp-002/index.md), and
+  pair 17's two frames plus the unpaired `grid-off-018` in [evidence/exp-004](evidence/exp-004/index.md). Scratch
+  scripts first, then `tvw_solver.perception.calibration`; the numbers below are what the module gives.
+- **Procedure:**
+  1. Single-frame `detect_grid` on all 35 frames. On each found model, the screen angle of the +u and +v steps at
+     the centre of the board region.
+  2. Registration of every pair of grid frames (136 pairs): ORB (4000 features, scale 1.2, 8 levels, FAST 10) in
+     each frame with the HUD margins masked (80 px top and bottom, 100 px left and right); Hamming matching with
+     Lowe's ratio test at 0.75; OpenCV RANSAC homography (3 px, seeded) for the screen motion; each inlier match
+     mapped into both lattices, the rounded difference voted on. Recorded per pair: matches, inliers, votes for
+     the winner and the runner-up, matches within 0.25 cells of the winner ("supporting"), median fractional
+     offset and its margin to halfway, median residual in cells and in pixels, and the linear part of an affine fit
+     from one lattice to the other.
+  3. Checked the offsets against each other: the direct lattice-to-lattice map for frames of one camera position,
+     and composition through the same-view frames for the cross-zoom pairs.
+  4. Read by eye a ground landmark in pair 17's two frames and in `grid-off-018` and compared its board cell.
+  5. Looked at board overlays (labels every 5 cells) of the calibrated frames side by side.
+- **Observed result:**
+
+  **Canonical axes from screen geometry: yes, on all 17 grid frames.** Grid lines were found in 17 of the 35
+  frames: pairs 1–8 (13 frames, one camera position, "zoom A"), pair 16's grid-on and pair 17's grid-off ("zoom
+  B", one camera position), pair 17's grid-on and the unpaired `grid-off-018` ("zoom C", one camera position).
+  (EXP-003's 17-of-34 count lists 16 frames in its table; `grid-off-018`, unpaired, is the 17th.) In every one
+  the +u step points down-right at +38.6° to +39.8° and the +v step up-right at −38.2° to −39.4° (image axes, y
+  down), so the families are 38–40° from horizontal and 50–52° from vertical: "down-right" and "up-right" are
+  never close to ambiguous. `detect_grid` already returned this orientation every time; `canonicalise` now
+  checks it, with a 10° margin. That the game's board has no other orientation (camera rotation) is not known:
+  no rotation was seen.
+
+  **Registration, every pair of grid frames:**
+
+  | Frames | Pairs | Result | Matches | Inliers | Supporting | Runner-up votes | Margin (cells) | Residual (cells / px, medians) |
+  |---|---|---|---|---|---|---|---|---|
+  | zoom A, same camera (pairs 1–8) | 78 | offset found: (0, 0) in 66, (0, ±6) in 12 | 2300–3905 | 2271–3899 | 2271–3899 | 0 | ≥ 0.499 | ≤ 0.001 / ≤ 0.02 |
+  | zoom B, same camera (16-on, 17-off) | 1 | (0, 0) | 3595 | 3585 | 3585 | 0 | 0.500 | 0.0001 / 0.003 |
+  | zoom C, same camera (17-on, 18-off) | 1 | (0, 0) | 3238 | 3187 | 3187 | 0 | 0.499 | 0.0006 / 0.018 |
+  | zoom B to zoom C, pan and zoom | 4 | (6, 2) in all four | 397–443 | 200–207 | 190–206 | 0 | 0.42–0.44 | 0.087–0.109 / 2.5–3.2 |
+  | zoom A to B or C (different map areas) | 52 | refused: `too-few-matches` 41, `too-few-inliers` 11 | 11–60 | ≤ 33 | — | — | — | — |
+
+  - Same camera: the screen homography is the identity to 0.02, and every inlier votes for one offset. The 12
+    pairs with (0, ±6) all involve `grid-off-002`, whose lattice origin sits 6 rows from the others' because its
+    matched crossings stop 6 rows earlier (`region_uv` v 0–42 against 0–48). The direct lattice-to-lattice map of
+    `grid-off-001` and `grid-off-002` is a translation of exactly (0, −6): the arbitrary per-frame origin that
+    calibration exists to remove, shown on real frames without any camera move.
+  - **Cross-zoom works on this one pan-and-zoom.** 16-on and 17-off (zoom B) against 17-on and 18-off (zoom C,
+    about 0.65–0.77 times the scale by the screen homographies' diagonal terms, panned): all four give (6, 2) with no runner-up at all. The offsets compose:
+    (16-on → 17-on) = (16-on → 17-off) + (17-off → 17-on), and (17-off → 18-off) = (17-off → 17-on) +
+    (17-on → 18-off). The lattice-to-lattice linear part is the identity within 0.015, so the two canonical
+    lattices agree in orientation and scale. The residuals are 30–100 times the same-view ones: the median match
+    sits 0.09–0.11 cells (2.5–3.2 px) from the integer offset, against 0.001 for a still camera. Features on the
+    factory and the hills are off the ground plane, so they move differently under a camera move (parallax;
+    inference); the ground matches agree.
+  - **Independent check, read by eye** ([crops](evidence/exp-004/pair-017-board-overlay-crops.png)): the centre of
+    the blue occupied cell just below the green signal on the paper mill's track is at about (1335, 927) in
+    17-off and (955, 927) in 17-on and in 18-off. Under the calibration all three fall in board cell (31, 16), at
+    (31.55, 16.45), (31.56, 16.49) and (31.56, 16.49): the same cell, near its centre, at both zooms. In the
+    overlay crops the labelled board cells sit on the same ground at both zooms (25,20 just right of the paper
+    mill's "0/15" marker in each).
+  - Frames of different map areas: pair 1–8 frames (Las Vegas) against 17-on and 18-off (Hollywood) share no
+    ground. They had at most 60 matches and 33 inliers and were all refused.
+  - **Pair 13 cannot be registered through the grid:** neither of its frames shows grid lines (EXP-003; single
+    frame finds 13 and 6 points). Screen motion alone: `grid-off-013` is the pair 1 view (identity homography
+    with pair 1's grid-off frame, 2334 inliers), and `grid-on-013` is a much wider view. ORB matched 203 of them
+    and 75 agree on one homography, which maps the factory in the middle of `grid-off-013` to about where it is in
+    `grid-on-013` (spot check by eye). So that zoom-out is trackable on screen, but 75 inliers is below the
+    `min_inliers` of 80 that the module now uses. A jump that large may need an intermediate frame.
+  - Synthetic boards (tests): a known textured board under a pan beyond half a cell, a sub-cell pan, a zoom in,
+    a pan with a zoom out and a 7-cell pan all give the exact offset; a 14-cell pan (little overlap) and a texture
+    that repeats every cell are refused; a lattice moved by half a cell, a rotated lattice and a non-canonical
+    model are refused.
+
+  **What did not work, or needed a fix:**
+  - The first residual statistic was the RMS over the supporting matches (those within 0.25 cells). On the
+    cross-zoom pairs it read 0.139–0.145 against a 0.15 limit, but it is bounded by the 0.25 window itself, so it
+    says little. It is now the median over all inliers (0.087–0.109); the 0.15 limit is unchanged.
+  - With `min_inliers` at 30, one zoom A to zoom C pair (`grid-on-003`, `grid-off-018`), which shares no ground,
+    reached 33 inliers and was stopped only by the axis check (lattice-to-lattice scale 1.10). `min_inliers` and
+    `min_supporting` are now 80, between the 33 of unrelated frames and the 190 of the weakest real overlap, as
+    EXP-003 placed its point threshold. These counts scale with frame size and feature count: calibration data
+    for 1440 x 1080 and 4000 features.
+  - The build-mode shading (EXP-003) is not masked: both frames of a calibration show the grid, so both are in a
+    build mode. Whether shading differences between build modes hurt registration was not tested.
+- **Screenshots / artefacts:** [evidence/exp-004](evidence/exp-004/index.md): pair 17's two frames and
+  `grid-off-018` with sidecars, and the board-overlay crops. `tvw-detect calibrate` writes the profile and
+  overlays into the git-ignored `experiments/annotations/`.
+- **Conclusion:** the axes can be ordered and signed from screen geometry on every frame seen. Registration through
+  scenery features, mapped into both lattices and voted, gives an unambiguous integer offset for frames at one
+  camera position (identity) and for the one real pan-and-zoom available (zoom B to C, offset (6, 2) from four
+  pairs, consistent under composition and with a ground landmark read by eye), and refuses frames that share no
+  ground. That is enough to build calibration on; it is not yet enough to call cross-zoom solved in general.
+- **Follow-up:** capture these, in a build mode so the grid lines show (task `capture-missing-screens`), with
+  labels that say the step (for example `tvw-recon hotkey --labels pan-00,pan-01,…`):
+  1. **Same-zoom pan sequence:** hold the zoom, then pan in steps of about a quarter screen, 5–6 frames one way and
+     back to the start, including one tiny nudge (well under a cell) and one step of more than half the screen.
+     There is no same-zoom pan between grid frames in the current set. The return frame checks that chained
+     offsets close back to (0, 0).
+  2. **Zoom ladder at one spot:** without panning, one frame at every zoom step from the closest to the widest.
+     That gives the inlier count against the zoom ratio, and shows where a jump like pair 13's (75 inliers) needs
+     an intermediate frame.
+  3. **The widest zoom with grid lines:** a build-mode frame at pair 13's wide `grid-on` view, to see whether the
+     lines are drawn there at all (none were in pair 13).
+  4. **Pans over hills, water and dense buildings,** to measure the parallax residual where little flat ground
+     is in view.
+  5. **Camera rotation,** only if the game has it: the Controls list below "Signal placing mode" (an EXP-001 gap)
+     would say. If it exists, a before and after pair; calibration refuses a rotated lattice today.

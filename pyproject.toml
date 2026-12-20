@@ -6,10 +6,15 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+  "mss>=10.2",  # screen grabs; chosen over Pillow ImageGrab in ADR-004 (docs/decisions.md)
+]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.13"]
+
+[project.scripts]
+tvw-recon = "tvw_solver.recon_cli:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -31,3 +36,6 @@ select = ["E", "F", "I", "UP", "B", "SIM", "PTH"]
 [tool.mypy]
 strict = true
 files = ["src", "tests"]
+# Type-check as Windows everywhere: the ctypes Win32 layer only exists in typeshed for win32,
+# and CI (ubuntu) must reach the same verdict as a Windows dev machine.
+platform = "win32"

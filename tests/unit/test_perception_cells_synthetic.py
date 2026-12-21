@@ -205,3 +205,18 @@ def test_label_files_are_checked(tmp_path: Path) -> None:
         p.write_text(json.dumps(bad), encoding="utf-8")
         with pytest.raises(ValueError, match=match):
             load_labels(p)
+
+
+def test_sampling_more_rows_than_remap_takes_is_chunked() -> None:
+    """A zoomed-out frame stacks thousands of patches: past OpenCV's remap row limit the maps
+    are sampled in chunks, with the same result as one call would give."""
+    from tvw_solver.perception.filters import sample_at
+
+    img = np.arange(4 * 5 * 3, dtype=np.uint8).reshape(4, 5, 3)
+    rows = 70000
+    ys = (np.arange(rows) % 4).astype(np.float32)[:, None].repeat(2, axis=1)
+    xs = np.tile(np.array([[0.0, 4.0]], np.float32), (rows, 1))
+    out = sample_at(img, xs, ys)
+    assert out.shape == (rows, 2, 3)
+    np.testing.assert_allclose(out[5, 1], img[1, 4] / 255.0, atol=1e-6)
+    np.testing.assert_allclose(out[-1, 0], img[(rows - 1) % 4, 0] / 255.0, atol=1e-6)

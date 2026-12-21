@@ -209,17 +209,29 @@ def sample_at(image: RgbArray, map_x: FloatImage, map_y: FloatImage) -> NDArray[
 
     ``map_x`` and ``map_y`` (same shape) hold the x and y of each output pixel in ``image``;
     positions outside the image read as black (they are not used: cells are checked to lie
-    inside the frame first).
+    inside the frame first). Maps of more rows than OpenCV's remap takes (below 32767) are
+    sampled in row chunks: a zoomed-out frame has thousands of cell patches stacked.
     """
-    out = cv2.remap(
-        image,
-        np.asarray(map_x, dtype=np.float32),
-        np.asarray(map_y, dtype=np.float32),
-        cv2.INTER_LINEAR,
-        borderMode=cv2.BORDER_CONSTANT,
-        borderValue=(0, 0, 0),
-    )
+    mx = np.asarray(map_x, dtype=np.float32)
+    my = np.asarray(map_y, dtype=np.float32)
+
+    def remap(x: FloatImage, y: FloatImage) -> NDArray[np.uint8]:
+        out = cv2.remap(
+            image, x, y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0)
+        )
+        return np.asarray(out, dtype=np.uint8)
+
+    rows = _REMAP_MAX_ROWS
+    if len(mx) <= rows:
+        out = remap(mx, my)
+    else:
+        out = np.concatenate(
+            [remap(mx[i : i + rows], my[i : i + rows]) for i in range(0, len(mx), rows)], axis=0
+        )
     return np.asarray(out, dtype=np.float32) / 255.0
+
+
+_REMAP_MAX_ROWS = 32000
 
 
 def rgb_to_lab(rgb: NDArray[np.float32]) -> NDArray[np.float32]:

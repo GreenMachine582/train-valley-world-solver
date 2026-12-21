@@ -25,10 +25,10 @@ Done when one representative level can be described manually, the core UI states
 
 Done when repeated captures produce stable geometry, a static level can be represented as structured data, and detection errors can be inspected and measured.
 
-- [ ] **(you)** Cut release 0.2.0
-- [ ] **(any)** Make the slow Steam lookup test fast
 - [ ] **(any)** Close the calibration gaps EXP-006 left open
-- [ ] **(any)** Prototype OpenCV-based object and tile detection
+- [ ] **(you)** Fill the cell class catalogue and review the EXP-007 labels
+- [ ] **(you)** Capture a second level with track, a station and a train
+- [ ] **(any)** Second cell detector from the reviewed labels and the catalogue
 - [ ] **(any)** Add OCR only where text extraction is necessary
 - [ ] **(any)** Save annotated screenshots with confidence information
 

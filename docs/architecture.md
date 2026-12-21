@@ -273,6 +273,7 @@ numpy and OpenCV (ADR-005), no new dependency.
 - Classes are named by appearance, not by game meaning: `plain-ground`, `padlock-tile`, `red-tile`, `dark-terrain`,
   `object`, plus the output `unknown`. Deferred: hatched tiles, track (none in the frames), roads, water, clouds and
   the resource badges. Label files mark such cells `other`, and the classifier should report them as unknown.
+  The class catalogue, with the candidates still to add, is [cell-classes.md](cell-classes.md).
 - `candidate_cells(frame, config)`: board cells whose whole polygon lies inside the frame minus the HUD margins, and
   that are at least `min_cell_px` across on screen.
 - `cell_patches` resamples each cell through the board-to-screen homography to a `patch_size` square, leaving out an

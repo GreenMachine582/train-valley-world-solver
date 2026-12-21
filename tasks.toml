@@ -152,19 +152,6 @@ acceptance = [
 ]
 
 [[tasks]]
-id = "release-0-1-0"
-title = "Cut release 0.1.0"
-type = "chore"
-phase = "p1-perception"
-owner = "you"
-depends_on = ["window-capture"]
-summary = "Merge release-please's PR (#2, `chore(main): release 0.1.0`): the package skeleton and the recon tools."
-status = "done"
-acceptance = [
-  "v0.1.0 is tagged and published on the Releases page",
-]
-
-[[tasks]]
 id = "release-0-2-0"
 title = "Cut release 0.2.0"
 type = "chore"
@@ -172,6 +159,8 @@ phase = "p1-perception"
 owner = "you"
 depends_on = ["board-detection", "board-calibration", "calibration-end-to-end"]
 summary = "Merge release-please's PR (#9, `chore(main): release 0.2.0`): grid detection and board calibration."
+# v0.2.0 published (#9).
+status = "done"
 acceptance = [
   "v0.2.0 is tagged and published on the Releases page",
 ]
@@ -186,6 +175,8 @@ summary = """
 `tests/test_capture_steam.py::TestFindSteamApp::test_windows_style_path` takes 21-63 s locally (seen
 during board-detection). Find out why and make it fast without losing what it covers.
 """
+# Done in #16.
+status = "done"
 acceptance = [
   "The test runs in under a second locally and on CI, and still covers Windows-style Steam paths",
 ]
@@ -253,8 +244,58 @@ title = "Prototype OpenCV-based object and tile detection"
 type = "feat"
 phase = "p1-perception"
 depends_on = ["record-test-environment", "identify-board-and-ui", "window-capture"]
+# Done in #17 (EXP-007, cells-1).
+status = "done"
 acceptance = [
   "A classical CV detector returns observations with confidence and provenance, measured against labelled saved frames",
+]
+
+[[tasks]]
+id = "cell-class-catalogue"
+title = "Fill the cell class catalogue and review the EXP-007 labels"
+type = "docs"
+phase = "p1-perception"
+owner = "you"
+depends_on = ["cv-object-detection"]
+summary = """
+In docs/cell-classes.md: describe every cell type the game shows, with an example frame each, and record
+label fixes in the corrections table (dark-terrain, red-tile and object first).
+"""
+acceptance = [
+  "Every class and candidate in docs/cell-classes.md has an example frame or is marked needs examples",
+  "Each EXP-007 label frame is listed as reviewed, with its corrections in the table",
+]
+
+[[tasks]]
+id = "capture-second-level"
+title = "Capture a second level with track, a station and a train"
+type = "docs"
+phase = "p1-perception"
+owner = "you"
+depends_on = ["cv-object-detection"]
+summary = """
+Grid-on and grid-off frames of a level other than the EXP-007 one, in daytime if the game has it, with
+track, a station and a moving train in view, plus one frame per catalogue class. Do it in the same session
+as capture-missing-screens, test-player-actions and probe-rules-and-failures where you can.
+"""
+acceptance = [
+  "The frames are saved with sidecars, and the capture session is noted in the experiment log",
+]
+
+[[tasks]]
+id = "cells-2"
+title = "Second cell detector from the reviewed labels and the catalogue"
+type = "feat"
+phase = "p1-perception"
+depends_on = ["cell-class-catalogue", "capture-second-level"]
+summary = """
+Apply the label corrections, add the catalogue classes that have examples (track, station, train...),
+add features such as stripe energy only where the new data shows the need, and measure on the second
+level as a held-out set (EXP-008).
+"""
+acceptance = [
+  "CLASSES matches the catalogue's in-detector classes",
+  "Per-class precision and recall on the second level are recorded in EXP-008",
 ]
 
 [[tasks]]

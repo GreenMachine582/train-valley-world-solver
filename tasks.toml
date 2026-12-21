@@ -349,6 +349,8 @@ ADR-006: FastAPI and uvicorn in an optional `[gui]` extra (httpx in dev for test
 repository on localhost only. Write the API contract in docs/studio-api.md, with pydantic models, so the
 API and the UI can be built in parallel.
 """
+# Done in #21.
+status = "done"
 acceptance = [
   "ADR-006 records the choice of FastAPI and uvicorn and why they are an optional extra",
   "`tvw-studio` starts a localhost-only server with a health endpoint, covered by a TestClient test",
@@ -368,6 +370,8 @@ notes, a `validated` flag, and a source per field (detector, human, both). Build
 detector results across a session's frames and record per-frame agreement and conflicts. Add `hill` to
 docs/cell-classes.md, and the user's report of automatic track placement to the test-player-actions summary.
 """
+# Done in #22.
+status = "done"
 acceptance = [
   "A board map round-trips to JSON and records its calibration profile and source frames",
   "Merging labels and detections reports each cell's per-frame agreement and conflicts, tested on EXP-007",

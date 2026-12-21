@@ -81,7 +81,8 @@ is the detector classes, `hill`, `other`.
 Saving: the target must be a `.json` path outside hidden folders; an existing file must be a label file; the
 document's `image` and calibration `profile` must stay inside the root, and its `content_hash` must be the
 profile frame's, so the saved file can be loaded back. `labeller` becomes `human (tvw-studio)` unless the client
-changed it from the file's current value. The file is written atomically.
+changed it from the file's current value, or the file is already human-reviewed (its labeller is then a name set on
+an earlier save, so resending it keeps it). The file is written atomically.
 
 ### Board map (`tvw-board-map` schema 1)
 

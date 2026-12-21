@@ -281,6 +281,7 @@ def build_router(ws: Workspace) -> APIRouter:
     def write_labels(req: LabelWrite) -> WriteResult:
         target = ws.writable_target(req.path)
         old_labeller: str | None = None
+        old_review: str | None = None
         if target.exists():
             current = target.read_bytes()
             if req.expected_hash != sha256_of(current):
@@ -292,13 +293,17 @@ def build_router(ws: Workspace) -> APIRouter:
                     "invalid-document", f"{req.path} exists and is not a label file"
                 ) from exc
             old_labeller = old.labeller
+            old_review = old.review
         elif req.expected_hash is not None:
             raise StudioError("conflict", f"{req.path} does not exist, but a hash was expected")
         with document_errors(req.path):
             lf = parse_labels(req.document.model_dump(by_alias=True), target)
         _check_label_references(ws, lf)
         labeller = lf.labeller
-        if not labeller.strip() or labeller == old_labeller:
+        # An unchanged labeller is the agent's, unless a person already reviewed the file:
+        # then it is the name they set on an earlier save, which they keep.
+        unchanged = labeller == old_labeller and old_review != HUMAN_REVIEWED
+        if not labeller.strip() or unchanged:
             labeller = LABELLER
         lf = replace(lf, labeller=labeller, review=HUMAN_REVIEWED, date=today())
         data = lf.to_json().encode("utf-8")

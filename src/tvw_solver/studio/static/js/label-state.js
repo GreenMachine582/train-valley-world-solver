@@ -11,7 +11,7 @@ export class LabelState {
   constructor() {
     /** @type {Map<string, string>} cell key -> class (unlabelled cells are absent) */
     this.cls = new Map();
-    /** @type {Map<string, string>} cell key -> hill slope; client-side only, not in the label file */
+    /** @type {Map<string, string>} cell key -> hill slope (the label cell's `slope`; absent when null) */
     this.slope = new Map();
     /** @type {{id: number, edits: Edit[]}[]} */
     this.undoStack = [];
@@ -25,10 +25,10 @@ export class LabelState {
     this.onChange = () => {};
   }
 
-  /** Replace the labels with a loaded file's cells and clear the history. @param {{u:number,v:number,class:string}[]} cells */
+  /** Replace the labels with a loaded file's cells and clear the history. @param {{u:number,v:number,class:string,slope?:string|null}[]} cells */
   load(cells) {
     this.cls = new Map(cells.map((c) => [cellKey(c.u, c.v), c.class]));
-    this.slope = new Map();
+    this.slope = new Map(cells.filter((c) => c.class === "hill" && c.slope).map((c) => [cellKey(c.u, c.v), /** @type {string} */ (c.slope)]));
     this.undoStack = [];
     this.redoStack = [];
     this.stroke = null;
@@ -106,12 +106,13 @@ export class LabelState {
     this.onChange();
   }
 
-  /** The cells as a label file lists them, in (u, v) order. */
+  /** The cells as a label file lists them, in (u, v) order; a hill carries its `slope` when it has one. */
   toCells() {
     return [...this.cls.entries()]
       .map(([k, c]) => {
         const [u, v] = k.split(",").map(Number);
-        return { u, v, class: c };
+        const slope = c === "hill" ? this.slope.get(k) : undefined;
+        return slope ? { u, v, class: c, slope } : { u, v, class: c };
       })
       .sort((a, b) => a.u - b.u || a.v - b.v);
   }

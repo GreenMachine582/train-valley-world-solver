@@ -391,6 +391,8 @@ calibration, the cells detector run on a frame, label files read and written in 
 Reuse perception.calibration, perception.cells, perception.cell_labels and perception.board_map; no
 perception logic in the studio package.
 """
+# Done in #25.
+status = "done"
 acceptance = [
   "Every endpoint in docs/studio-api.md is implemented and tested with TestClient on EXP-007 frames",
   "Labels saved through the API load with cell_labels and pass `tvw-detect cells-eval`",
@@ -407,6 +409,8 @@ The frame view: the calibrated grid drawn over the frame, click or brush to set 
 the hill slope set per cell, and the detector's class and confidence shown beside each label with
 disagreements highlighted. Build against docs/studio-api.md with a mock JSON fixture until studio-api merges.
 """
+# Done in #24.
+status = "done"
 acceptance = [
   "A frame's cells can be labelled and saved, and disagreements with the detector are visible",
   "The PR shows a screenshot of the view on an EXP-007 frame",

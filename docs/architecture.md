@@ -318,6 +318,35 @@ What is verified, and what is not (EXP-007):
   `pan-mid-009` is a separate area. The labels were made by an agent and are not reviewed.
 - One level, night-time lighting, one resolution. Nothing here says what a class means in the game.
 
+#### Board map
+
+`perception/board_map.py` keeps one record per board cell of a session: the file `tvw-board-map`, schema 1, keyed
+by board (u, v) in one calibration profile. It records the profile path, the detector (version, model id, config)
+and the source frames (frame id, image, content hash, label file, whether detected). Each cell has a `class` (a
+cells-1 class, `hill`, `other` or `unknown`), a `hill` attribute `{slope: unknown | u+ | u- | v+ | v-}` present
+only on a hill, `notes`, `validated`, a source per field (`detector`, `human`, `both`) and its per-frame evidence:
+each frame's label (if labelled) and the detector's label and confidence. Loading refuses unknown keys, classes,
+slopes and sources, duplicate cells or frames, and evidence from a frame the map does not list.
+
+- `build_board_map(root, profile, label_files, detect=True, existing=None)` checks each label file names the profile
+  and the profile frame's content hash, runs `classify_cells` on each frame through its `FrameCalibration`, and
+  calls `merge_board_map`, which needs no files.
+- Precedence: a validated cell keeps its class; then a person's edit of the map (`BoardMap.edit`); then the labels
+  (unanimous labels give the class, labels that differ give `unknown`); then the detector's known labels, the same
+  way. Rebuilding with `existing` keeps validated cells, map edits, hill attributes and notes, and replaces the
+  evidence. A label file counts as `human` whoever made it: the EXP-007 labels were made by an agent and are not
+  reviewed yet.
+- Conflicts are kept in the evidence, never resolved silently: `CellRecord.conflicts()` reports `labels` (frames'
+  labels differ), `detector` (the detector's known labels differ between frames) and `label-detector`.
+  `conflicting_cells` lists them and `merge_summary` counts them. An `other` label agrees with `unknown`.
+- `hill` is user-reported and unverified ([cell-classes.md](cell-classes.md)): only a person sets it.
+
+`tvw-detect board-map <profile> [labels...] [--root DIR] [--no-detect] [--frame ID] [--existing map.json] --out
+map.json` writes a map and prints its summary. On the EXP-007 session (seven label files, eight frames) the labels
+alone cover 546 cells and differ at one, (23, 5): `other` in `zoom-ladder-009`, `dark-terrain` in
+`zoom-ladder-013`. With the detector the map has 5653 cells, 487 where labels and detector agree, and 68 with a
+conflict (35 between the detector's frames, 38 between a label and the detector).
+
 ### State and mapping
 
 Responsibilities:

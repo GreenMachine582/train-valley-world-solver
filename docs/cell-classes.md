@@ -107,6 +107,21 @@ Add your own below.
 
 <!-- Add classes here with the template. -->
 
+#### `hill`
+- **Looks like:** unknown as a per-cell look. Hills are drawn dark in build mode (see `dark-terrain`), but which
+  cells belong to a hill has not been checked
+- **Game meaning:** **user-reported, unverified:** the owner reports that each hill has its own gradient and
+  direction, which allows ramp-like track, and that whether a track on it is valid can be found out in the live
+  game
+- **Track on it:** unknown (user-reported: ramp-like track along the hill's direction; no experiment yet)
+- **Unlock or cost:** unknown
+- **Examples:** none labelled yet
+- **Confused with:** `dark-terrain`
+- **Detector status:** needs examples
+- **Notes:** a person sets it in the board map (`perception/board_map.py`); label files cannot hold it yet. A hill
+  cell has a `slope` field: `unknown` (the default), `u+`, `u-`, `v+` or `v-`, the board direction it rises
+  towards. How a slope shows on screen, and which way is up, has not been observed.
+
 ## Label corrections
 
 While you review `experiments/evidence/exp-007/cells-overlay-crops.png` and the label files in

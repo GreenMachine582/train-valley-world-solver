@@ -3,12 +3,13 @@
 import { api, MOCK } from "./api.js";
 import { h } from "./dom.js";
 import { mountLabelView } from "./label-view.js";
+import { mountPipelineView } from "./pipeline/pipeline-view.js";
 
 /** @type {Record<string, {title: string, note?: string, mount?: (root: HTMLElement) => Promise<void>}>} */
 const VIEWS = {
   label: { title: "Label", mount: mountLabelView },
   board: { title: "Board", note: "The board-space map and cell cross-referencing arrive with task studio-board-view." },
-  pipeline: { title: "Pipeline", note: "The stage-by-stage pipeline inspector arrives with task studio-pipeline-inspector." },
+  pipeline: { title: "Pipeline", mount: mountPipelineView },
   eval: { title: "Eval", note: "The evaluation view arrives with task studio-eval-view." },
 };
 

@@ -34,4 +34,45 @@ conflict message). Tests check the fixtures against `studio/models.py`. The fixt
 
 Modules: `api.js` (client), `mock.js`, `label-state.js` (labels, undo, dirty), `frame-canvas.js` (drawing and
 pointer), `viewport.js`, `cells-model.js`, `filters.js`, `colors.js`, `label-view.js` (the page), `main.js` (nav).
-The Board, Pipeline and Eval tabs are placeholders for later tasks.
+The Board and Eval tabs are placeholders for later tasks.
+
+## Pipeline view
+
+![The pipeline inspector on an EXP-007 frame, with min confidence raised to 0.95](images/studio-pipeline-inspector.png)
+
+Pick a calibration profile and a frame; each stage of the CV pipeline shows its output in a tab, with the time the
+stage took on the tab:
+
+- **Grid detection** (`POST /api/pipeline/grid`): the detected lines over the frame, the confidence measurements
+  and the lattice region, or the refusal with its reason and measurements.
+- **Calibration** (`/calibrate`): per frame, the grid RMS, the registration offset, inliers, residual (cells and
+  px) and margin, or the failure reason. It places the reference frame and the chosen frame; tick "every frame"
+  for the whole session (slower).
+- **Cell patches** (`/cells`): the resampled patch of every classifiable cell, framed in its decision's class
+  colour (white for `unknown`). Click one for its patch, features, posterior and distance per class.
+- **Features**: a table with each feature shaded by its z-score over the cells shown, sortable by column.
+- **Scores and decision**: the posterior per class, the decision, the unknown reason (`low-confidence` or
+  `far-from-classes`) and the smallest distance, sortable, with the decision and reason counts.
+
+The settings panel is generated from `GET /api/defaults`: one group per config (`GridDetectionConfig`,
+`CalibrationConfig`, `CellClassifierConfig`), a row per field. A number field gets a number input and a slider
+whose range comes from the default (`[0, 1]` for a default in (0, 1], else `[0, 3 x default]`; integers stay
+integers; a default of `0`, such as a seed, has no slider; `std_floor` has one input per element). A field that
+differs from its default is orange and has a reset button; each group says how many fields changed, and "Reset
+all" restores every default. Changing a field re-runs, after 400 ms without further edits, the stage it belongs to
+and the stages after it: grid settings re-run grid detection and calibration, calibration settings calibration,
+cell settings the cells stage. The cells stage reads the frame's saved calibration profile (`/api/pipeline/cells`
+takes a profile, not the calibration stage's output), so grid and calibration settings do not reach it, as with
+`tvw-detect cells --calibration`. A stale response (a newer run of the stage started meanwhile) is dropped.
+Only the changed fields are sent; the server completes the rest.
+
+**Export config** posts the changed fields to `POST /api/pipeline/export-config` and offers the validated, complete
+configs as three downloads, `grid-config.json`, `calibration-config.json` and `cell-config.json`, with the
+`tvw-detect` commands that load them (`--config`, `--calibration-config`, `--cell-config`), for example
+`tvw-detect cells <frame> --calibration <profile> --cell-config cell-config.json --out out`. Saved in one folder,
+the commands give the studio's result: `tests/unit/test_studio_pipeline_export.py` checks it on an EXP-007 frame
+(the same label and unknown reason for every cell, and the same grid).
+
+The inspector runs the real stages, so it does not work in mock mode. Modules: `js/pipeline/pipeline-view.js`
+(page, stage runs, export), `config-model.js` (config state, diff, slider ranges), `settings-panel.js`,
+`stage-views.js`, `pipeline-api.js`, and `css/pipeline.css` (loaded by the view).

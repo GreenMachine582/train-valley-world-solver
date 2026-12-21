@@ -118,7 +118,7 @@ Add your own below.
 - **Examples:** none labelled yet
 - **Confused with:** `dark-terrain`
 - **Detector status:** needs examples
-- **Notes:** a person sets it in the board map (`perception/board_map.py`); label files cannot hold it yet. A hill
+- **Notes:** a person sets it, in a label file (class `hill`, optional `slope`) or in the board map (`perception/board_map.py`); the classifier ignores it. A hill
   cell has a `slope` field: `unknown` (the default), `u+`, `u-`, `v+` or `v-`, the board direction it rises
   towards. How a slope shows on screen, and which way is up, has not been observed.
 

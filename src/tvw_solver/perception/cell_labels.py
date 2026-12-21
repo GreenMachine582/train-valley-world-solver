@@ -14,7 +14,9 @@ A label file (JSON, ``kind: tvw-cell-labels``, schema 1) holds the labels of one
 
 (u, v) are board coordinates of the named calibration profile. ``class`` is one of `CLASSES`
 or ``other``: a cell that shows something outside the class set, which the classifier should
-report as unknown. Paths are relative to a root folder (the repository root).
+report as unknown. ``hill`` (user-reported, docs/cell-classes.md) is likewise ignored by the
+classifier and may carry an optional ``"slope"`` (`SLOPES`: the board direction it rises towards;
+only on a hill). Paths are relative to a root folder (the repository root).
 """
 
 from __future__ import annotations
@@ -40,7 +42,10 @@ from tvw_solver.perception.cells import (
 )
 
 OTHER = "other"
-LABEL_CLASSES: tuple[str, ...] = (*CLASSES, OTHER)
+HILL = "hill"  # user-reported (docs/cell-classes.md); the classifier never predicts it
+SLOPES: tuple[str, ...] = ("unknown", "u+", "u-", "v+", "v-")
+LABEL_CLASSES: tuple[str, ...] = (*CLASSES, HILL, OTHER)
+NOT_DETECTED: tuple[str, ...] = (HILL, OTHER)  # labels the classifier should leave unknown
 
 
 @dataclass(frozen=True)
@@ -48,6 +53,7 @@ class CellLabel:
     u: int
     v: int
     cls: str
+    slope: str | None = None  # a hill's slope: the board direction it rises towards
 
 
 @dataclass(frozen=True)
@@ -64,12 +70,51 @@ class LabelFile:
     date: str
     cells: tuple[CellLabel, ...]
 
+    def to_dict(self) -> dict[str, Any]:
+        """The ``tvw-cell-labels`` document, keys in the order the committed files use."""
+        return {
+            "kind": "tvw-cell-labels",
+            "schema": 1,
+            "frame_id": self.frame_id,
+            "image": self.image,
+            "content_hash": self.content_hash,
+            "calibration": {"profile": self.profile, "frame_id": self.calibration_frame_id},
+            "split": self.split,
+            "labeller": self.labeller,
+            "review": self.review,
+            "date": self.date,
+            "cells": [_cell_dict(c) for c in self.cells],
+        }
+
+    def to_json(self) -> str:
+        """The file text: `to_dict` as indented JSON with a final newline."""
+        return json.dumps(self.to_dict(), indent=1) + "\n"
+
+
+def _cell_dict(c: CellLabel) -> dict[str, Any]:
+    d: dict[str, Any] = {"u": c.u, "v": c.v, "class": c.cls}
+    if c.slope is not None:
+        d["slope"] = c.slope
+    return d
+
 
 def load_labels(path: Path) -> LabelFile:
     """Read and check a label file. Raises ``ValueError`` on a bad document."""
-    d = json.loads(path.read_text(encoding="utf-8"))
+    return parse_labels(json.loads(path.read_text(encoding="utf-8")), path)
+
+
+def parse_labels(d: Any, path: Path) -> LabelFile:
+    """Check a parsed label document and build it (``path`` is only for messages and the
+    result's ``path``). Raises ``ValueError`` on a bad document."""
     if not isinstance(d, dict) or d.get("kind") != "tvw-cell-labels" or d.get("schema") != 1:
         raise ValueError(f"{path}: not a tvw-cell-labels schema 1 document")
+    try:
+        return _build_labels(d, path)
+    except (KeyError, TypeError) as exc:
+        raise ValueError(f"{path}: malformed label document ({exc!r})") from exc
+
+
+def _build_labels(d: dict[str, Any], path: Path) -> LabelFile:
     cells = []
     seen: set[tuple[int, int]] = set()
     for c in d["cells"]:
@@ -80,7 +125,13 @@ def load_labels(path: Path) -> LabelFile:
         if key in seen:
             raise ValueError(f"{path}: cell {key} labelled twice")
         seen.add(key)
-        cells.append(CellLabel(key[0], key[1], cls))
+        slope = c.get("slope")
+        if slope is not None:
+            if cls != HILL:
+                raise ValueError(f"{path}: cell {key} has a slope but is not a hill")
+            if slope not in SLOPES:
+                raise ValueError(f"{path}: unknown slope {slope!r} (expected one of {SLOPES})")
+        cells.append(CellLabel(key[0], key[1], cls, slope))
     cal = d["calibration"]
     return LabelFile(
         path=path,
@@ -204,8 +255,8 @@ class Evaluation:
             "per_class": {
                 c: {
                     "n": sum(self.confusion[c].values()),
-                    "precision": r(self.precision(c)) if c != OTHER else None,
-                    "recall": r(self.recall(c)) if c != OTHER else None,
+                    "precision": r(self.precision(c)) if c not in NOT_DETECTED else None,
+                    "recall": r(self.recall(c)) if c not in NOT_DETECTED else None,
                     "unknown_rate": r(self.unknown_rate(c)),
                 }
                 for c in classes
@@ -222,12 +273,31 @@ def evaluate(pairs: Iterable[tuple[str, str]]) -> Evaluation:
     return Evaluation(confusion)
 
 
+@dataclass(frozen=True)
+class LabelledDecision:
+    """The classifier's decision for one labelled cell."""
+
+    label_file: LabelFile
+    cell: CellLabel
+    label: str  # a class, or ``unknown``
+    best_class: str
+    confidence: float
+    distance: float
+
+
+def decide_labelled(
+    data: Sequence[LabelledFeatures], model: CellModel, config: CellClassifierConfig | None = None
+) -> list[LabelledDecision]:
+    """The decision (label, best class, confidence, distance) for every labelled cell."""
+    out = []
+    for d in data:
+        for cell, dec in zip(d.label_file.cells, decide(model, d.features, config), strict=True):
+            out.append(LabelledDecision(d.label_file, cell, dec[0], dec[1], dec[2], dec[3]))
+    return out
+
+
 def predict_labelled(
     data: Sequence[LabelledFeatures], model: CellModel, config: CellClassifierConfig | None = None
 ) -> list[tuple[LabelFile, CellLabel, str]]:
     """(label file, labelled cell, predicted label) for every labelled cell."""
-    out = []
-    for d in data:
-        for cell, dec in zip(d.label_file.cells, decide(model, d.features, config), strict=True):
-            out.append((d.label_file, cell, dec[0]))
-    return out
+    return [(d.label_file, d.cell, d.label) for d in decide_labelled(data, model, config)]

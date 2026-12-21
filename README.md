@@ -167,7 +167,9 @@ uv pip install --python .venv/Scripts/python.exe -e ".[gui]"
 .venv\Scripts\tvw-studio --root . --port 8765
 ```
 
-The API contract is [docs/studio-api.md](docs/studio-api.md); the choice of FastAPI is ADR-006.
+The studio serves the repository it is pointed at (`--root`, default the current folder): frames, label files
+(`tvw-cell-labels`), board maps and calibration profiles under it, and writes only label and board-map `.json`
+files inside it. The API is implemented in full (try `http://127.0.0.1:8765/docs`). The API contract is [docs/studio-api.md](docs/studio-api.md); the choice of FastAPI is ADR-006.
 
 ## 📚 Docs
 

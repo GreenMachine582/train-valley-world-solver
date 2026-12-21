@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.3.0](https://github.com/GreenMachine582/train-valley-world-solver/compare/v0.2.0...v0.3.0) (2026-12-21)
+
+
+### Features
+
+* **perception:** add the board map file, merged from labels and detections ([2f1e22b](https://github.com/GreenMachine582/train-valley-world-solver/commit/2f1e22b547dbfb16a831123a996895ed4bfc2ab9))
+* **perception:** classify board cells on the calibrated grid ([efcf0c8](https://github.com/GreenMachine582/train-valley-world-solver/commit/efcf0c8709aab6620e6dbf615fd4f36a9b1697d9))
+* **studio:** add the board view and keep label slopes and the labeller ([ae05ac0](https://github.com/GreenMachine582/train-valley-world-solver/commit/ae05ac07069c5af257298530ed0303a9c44aab10))
+* **studio:** add the label view with a mock API mode ([d9bc6d2](https://github.com/GreenMachine582/train-valley-world-solver/commit/d9bc6d29373798d227c5855a63e6e4d78df7a2ef))
+* **studio:** add the pipeline inspector view ([edef31d](https://github.com/GreenMachine582/train-valley-world-solver/commit/edef31d16de54fbf2d84856416ffe44b31330ab5))
+* **studio:** implement the studio API over the perception code ([d7fd0d1](https://github.com/GreenMachine582/train-valley-world-solver/commit/d7fd0d1ee71630d62455d2b3025f1c0cd663a396))
+* **studio:** scaffold the perception studio app and its API contract ([6329adb](https://github.com/GreenMachine582/train-valley-world-solver/commit/6329adbbdda3e991e027b1dd87293577072d0a17))
+* **studio:** show detector evaluation in the eval view ([14f6fdf](https://github.com/GreenMachine582/train-valley-world-solver/commit/14f6fdf02c908e93327a7cc997879de7a28d3f3e))
+
+
+### Bug Fixes
+
+* **perception:** sample cells in chunks past OpenCV's remap row limit ([374dfa6](https://github.com/GreenMachine582/train-valley-world-solver/commit/374dfa61081ba1d61f2ad2a1ec1219b17ffedd10))
+
 ## [0.2.0](https://github.com/GreenMachine582/train-valley-world-solver/compare/v0.1.0...v0.2.0) (2026-12-20)
 
 

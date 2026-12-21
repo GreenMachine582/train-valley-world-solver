@@ -318,6 +318,13 @@ What is verified, and what is not (EXP-007):
   `pan-mid-009` is a separate area. The labels were made by an agent and are not reviewed.
 - One level, night-time lighting, one resolution. Nothing here says what a class means in the game.
 
+#### Studio (scaffold)
+
+`tvw_solver.studio` is a local web GUI over perception, to label cells, cross-check the board map and tune
+detector configs ([ADR-006](decisions.md), contract in [studio-api.md](studio-api.md)). It is a FastAPI app
+behind the optional `gui` extra, served on 127.0.0.1 by `tvw-studio`, with plain-JS static files. It reuses
+`tvw_solver.perception` and holds no perception logic.
+
 ### State and mapping
 
 Responsibilities:

@@ -147,6 +147,39 @@ that imports `tvw_solver.perception` (capture and `tvw-recon` do not). OpenCV al
 steps are likely to need (template matching, contours, colour conversion) without another dependency. The
 headless build cannot open windows (`cv2.imshow`); overlays are written to files instead.
 
+## 🖥️ ADR-006 — Perception studio: FastAPI and uvicorn as an optional `gui` extra
+
+**Status:** Accepted (2026-12-21)
+
+**Context:** Phase 1S ([roadmap.md](roadmap.md)) needs an interactive tool to label board cells, compare a
+cell across the frames that show it, validate the board map and tune detector configs stage by stage. The
+operator reviews frames in a browser-sized view with a canvas, hotkeys and brushing, which is awkward in
+desktop toolkits and impossible with the headless OpenCV build (ADR-005). The studio talks to the perception
+code through a small HTTP API ([studio-api.md](studio-api.md)), so the front end (plain JS and canvas, no npm
+and no build step) and the server can be built in parallel.
+
+**Options:**
+
+1. A desktop GUI (Qt, Tk): heavy native dependencies, and the headless OpenCV build cannot show windows.
+2. A notebook or Streamlit-style app: fast to start, but weak at per-cell canvas interaction and hotkeys.
+3. [FastAPI](https://fastapi.tiangolo.com/) served by [uvicorn](https://www.uvicorn.org/), with static files:
+   typed request and response models (pydantic), a test client, and the same server can later host run
+   dashboards and control.
+
+**Decision:** Option 3, chosen by the project owner for the whole project (later run dashboards and control
+will reuse it). Add `fastapi>=0.115` and `uvicorn>=0.34` as the optional extra `gui`, and `httpx>=0.28` to
+`dev` (FastAPI's `TestClient` needs it). The lower bounds are the versions the studio is written against;
+nothing older was tried. They are an optional extra so that perception, the solver and capture stay
+dependency-light and install without a web stack. `tvw-studio` tells the user to install the extra when it is
+missing, and the studio tests skip when FastAPI is absent; CI installs the extra and runs them.
+
+**Safety:** `tvw-studio` binds `127.0.0.1` only and has no option to change that, because the API has no
+authentication and reads and writes files under its root. Paths in the API are relative to that root and
+escaping it is rejected ([studio-api.md](studio-api.md#conventions)).
+
+**Consequences:** One more optional stack (about a dozen small pure-Python packages) and a `tvw-studio`
+console script. The studio package holds no perception logic: it reuses `tvw_solver.perception`.
+
 ## 📝 Future decisions to record
 
 - Input backend (the capture backend is ADR-004).

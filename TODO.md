@@ -38,8 +38,6 @@ Done when repeated captures produce stable geometry, a static level can be repre
 
 Done when the owner can label cells, see one board cell across every frame that shows it, mark the board map validated, and tune detector configs from a local web GUI.
 
-- [ ] **(any)** Scaffold the perception studio web app and its API contract
-- [ ] **(any)** Define the board map file, one record per board cell
 - [ ] **(any)** Serve frames, cells, detections, labels and the map over the API
 - [ ] **(any)** Label cells on a frame in the studio
 - [ ] **(any)** Cross-reference board cells across frames and validate the map

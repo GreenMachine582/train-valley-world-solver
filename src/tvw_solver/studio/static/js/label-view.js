@@ -205,9 +205,9 @@ export async function mountLabelView(root) {
 
   // -- loading ----------------------------------------------------------------------------
 
-  async function openSession(/** @type {string} */ profile) {
+  async function openSession(/** @type {string} */ profile, /** @type {string} */ frameId = "") {
     session = await api.session(profile);
-    await openFrame(session.frames[0]);
+    await openFrame(session.frames.find((/** @type {any} */ f) => f.frame_id === frameId) ?? session.frames[0]);
   }
 
   /** @param {any} f @param {boolean} [force] skip the unsaved-changes prompt */
@@ -274,7 +274,15 @@ export async function mountLabelView(root) {
     sessions = await api.sessions();
     if (!sessions.length) throw new Error("no calibration profiles found under the studio root");
     refreshChrome();
-    await openSession(sessions[0].profile);
+    // A link such as #/label?label_file=<path>&u=3&v=4 (from the eval view) opens that frame and marks the cell.
+    const link = new URLSearchParams(location.hash.split("?")[1] ?? "");
+    const linked = link.get("label_file");
+    if (linked) {
+      const doc = (await api.readLabels(linked)).document;
+      await openSession(doc.calibration.profile, doc.frame_id);
+      const cell = cells.find((c) => c.u === Number(link.get("u")) && c.v === Number(link.get("v")));
+      if (cell) fc.markCell(cell);
+    } else await openSession(sessions[0].profile);
   } catch (e) {
     root.replaceChildren(h("p", { class: "placeholder" }, [`Could not start the label view: ${e instanceof Error ? e.message : e}`]));
   }

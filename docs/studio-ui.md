@@ -34,4 +34,33 @@ conflict message). Tests check the fixtures against `studio/models.py`. The fixt
 
 Modules: `api.js` (client), `mock.js`, `label-state.js` (labels, undo, dirty), `frame-canvas.js` (drawing and
 pointer), `viewport.js`, `cells-model.js`, `filters.js`, `colors.js`, `label-view.js` (the page), `main.js` (nav).
-The Board, Pipeline and Eval tabs are placeholders for later tasks.
+Opening a cell from elsewhere: `#/label?label_file=<path>&u=<u>&v=<v>` opens the frame of that label file and
+outlines the cell in yellow (`FrameCanvas.markCell`). The eval view uses it; the view name is the hash up to `?`.
+The Board and Pipeline tabs are placeholders for later tasks.
+
+## Eval view
+
+![The eval view on the EXP-007 test split, with the object to unknown matrix cell selected](images/studio-eval-view.png)
+
+`tvw-detect cells-eval` in the browser, through `POST /api/eval`. Needs the real API (not `?mock=1`).
+
+- **Inputs:** a folder of label files (default: the first folder that has any), a split filter (`test`, `train`
+  or `all`), the files to include (default: all of the split) and an optional model path (default: the packaged
+  model). The cell config is the default one.
+- **Overall:** accuracy, wrong rate and unknown rate as `cells-eval` reports them (cells of a detector class;
+  unknown counts against accuracy, not as wrong), computed from the confusion matrix in `eval/metrics.js`, and the
+  cell count. A test checks them against the CLI on the EXP-007 labels.
+- **Per class:** precision, recall and support. `hill` and `other` have no precision or recall (n/a).
+- **Confusion matrix:** truth rows by predicted columns, an HTML table with counts in the cells on a sequential
+  blue scale; "normalise each row" shows the share of each truth class. Each cell is a button with a text label
+  (`truth X, predicted Y: N cells`). A truth `hill` or `other` predicted `unknown` is right, not a mistake.
+- **Mistakes:** click a matrix cell, or a class row (every mistake with that truth), to list the mistaken cells,
+  most confident first, each with a crop from `/api/frames/crop`, its frame, `u`, `v`, truth, prediction and
+  confidence, and an "open in label view" link (the hash route above).
+- **Compare:** tick "compare with a second run" to run again with another model and/or a cells config (JSON of
+  `CellClassifierConfig` fields) and see B's overall rates, B's precision and recall and the change per class.
+  The matrix and mistake list show run A.
+
+Modules: `eval/eval-view.js` (the page), `eval/eval-api.js` (the calls), `eval/metrics.js` (rates, colour scale,
+deltas) and `css/eval.css` (loaded by the view). Only `main.js` knows about the view.
+

@@ -43,6 +43,24 @@ Exit criteria:
 - A static level can be represented as structured data.
 - Detection errors can be inspected and measured.
 
+## 🧰 Phase 1S — Perception studio
+
+**Goal:** Label, cross-check and validate the extracted board interactively, and inspect the CV pipeline stage by
+stage. Runs alongside Phase 1 and feeds its labels into the next cell detector.
+
+Tasks:
+
+- Scaffold a local FastAPI web app (`tvw-studio`) and its API contract.
+- Define a board map file: one record per board cell, from labels and detections, including hills.
+- Serve frames, cell polygons, detections, labels and the board map.
+- Label cells on a frame; cross-reference one board cell across frames and mark the map validated.
+- Inspect and tune each pipeline stage, and show the detector evaluation.
+
+Exit criteria:
+
+- The owner can label and validate a session's board map without editing JSON.
+- Detector configs tuned in the studio load unchanged in `tvw-detect`.
+
 ## 🧮 Phase 2 — Internal model and offline solver
 
 **Goal:** Solve a simplified level representation without controlling the game.

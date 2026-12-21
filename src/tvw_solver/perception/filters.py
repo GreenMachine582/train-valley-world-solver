@@ -38,6 +38,21 @@ def save_rgb(path: Path, image: RgbArray) -> None:
     path.write_bytes(buf.tobytes())
 
 
+def encode_png(image: RgbArray) -> bytes:
+    """The PNG file bytes of an RGB ``uint8`` image."""
+    ok, buf = cv2.imencode(".png", np.ascontiguousarray(image[:, :, ::-1]))
+    if not ok:
+        raise ValueError("cannot encode image as PNG")
+    return bytes(buf.tobytes())
+
+
+def resize_rgb(image: RgbArray, width: int, height: int) -> RgbArray:
+    """``image`` resampled to ``width`` x ``height`` (area averaging down, bilinear up)."""
+    shrink = width < image.shape[1] or height < image.shape[0]
+    flag = cv2.INTER_AREA if shrink else cv2.INTER_LINEAR
+    return np.ascontiguousarray(cv2.resize(image, (width, height), interpolation=flag))
+
+
 def content_hash(image: RgbArray) -> str:
     """The capture sidecar's hash: sha256 over ``"<w>x<h>:"`` and the packed RGB bytes."""
     h, w = image.shape[:2]

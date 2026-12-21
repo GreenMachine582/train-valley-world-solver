@@ -4,9 +4,8 @@ Plain pydantic models, no perception imports. They mirror the existing file form
 ``tvw-cell-labels`` schema 1 (perception/cell_labels.py), the ``tvw-board-calibration`` profile
 (perception/calibration.py), `CellObservation` and the three config dataclasses.
 
-The board map models describe ``tvw-board-map`` schema 1 as specified for the parallel
-``perception/board_map.py`` task. They are NOT yet checked against that module: studio-api
-reconciles the two when it is built (docs/studio-api.md, "Board map").
+The board map models follow ``tvw-board-map`` schema 1 as ``perception/board_map.py`` writes it
+(that module is the source of truth for the file format).
 
 All paths are strings relative to the studio root; the API rejects any that escape it.
 """
@@ -68,6 +67,7 @@ class Defaults(_Model):
     configs: ConfigSet  # the defaults, every field present
     classes: list[str]  # cells.CLASSES, the detector's classes
     label_classes: list[str]  # cell_labels.LABEL_CLASSES: the classes plus ``other``
+    map_classes: list[str]  # board_map.MAP_CLASSES: the classes, ``hill``, ``other``, ``unknown``
     unknown: str  # cells.UNKNOWN
     slopes: list[Slope]
 
@@ -160,6 +160,7 @@ class LabelCell(_Model):
     u: int
     v: int
     cls: str = Field(alias="class")  # one of label_classes
+    slope: Slope | None = None  # only for class ``hill``: the board direction it rises towards
 
 
 class LabelDocument(_Model):
@@ -201,8 +202,10 @@ class LabelRead(_Model):
 
 
 class LabelWrite(_Model):
-    """PUT /api/labels/file. The server sets ``review`` to ``human-reviewed`` and the date; the
-    file then loads with ``cell_labels.load_labels`` and passes ``tvw-detect cells-eval``."""
+    """PUT /api/labels/file. The server sets ``review`` to ``human-reviewed``, ``date`` to today
+    and ``labeller`` to ``human (tvw-studio)`` unless the client changed it from the file's
+    current value; the file then loads with ``cell_labels.load_labels`` and passes
+    ``tvw-detect cells-eval``."""
 
     path: RepoPath
     document: LabelDocument
@@ -214,53 +217,98 @@ class WriteResult(_Model):
     file_hash: str
 
 
-# -- board map (tvw-board-map schema 1; reconcile with perception/board_map.py) --------------
+# -- board map (tvw-board-map schema 1, perception/board_map.py) ------------------------------
+
+MapClass = str  # one of Defaults.map_classes: a detector class, ``hill``, ``other`` or ``unknown``
+ConflictKind = Literal["labels", "detector", "label-detector"]
 
 
-class FieldSources(_Model):
-    """Where each field of a board cell came from."""
-
-    cls: Source = Field(alias="class")
-    slope: Source | None = None
-    notes: Source | None = None
-
-
-class FrameVote(_Model):
-    """What one frame said about a cell."""
+class FrameEvidence(_Model):
+    """What one source frame says about one cell (`board_map.FrameEvidence`)."""
 
     frame_id: str
-    label: str | None = None  # the human label, if the frame's label file has the cell
-    detection: str | None = None  # the detector's label (a class or ``unknown``)
-    confidence: float | None = None
-    agrees: bool | None = None  # label and detection agree; None if either is missing
+    label: str | None = None  # the frame's label file entry for the cell, null if unlabelled
+    detector: str | None = None  # the detector's label (a class or ``unknown``), null if not run
+    confidence: float | None = None  # with ``detector``: both set or both null
+
+
+class HillAttribute(_Model):
+    """User-reported, unverified (docs/cell-classes.md). ``u+``, ``u-``, ``v+``, ``v-`` is the
+    board direction the hill rises towards (confirmed by the owner)."""
+
+    slope: Slope = "unknown"
+
+
+class CellSources(_Model):
+    """Where each field of a cell came from: ``class`` always, ``hill`` with a hill attribute."""
+
+    cls: Source = Field(alias="class")
+    hill: Source | None = None
 
 
 class BoardMapCell(_Model):
     u: int
     v: int
-    cls: str = Field(alias="class")
-    slope: Slope | None = None  # the hill attribute; None means the cell is not a hill
+    cls: MapClass = Field(alias="class")
+    hill: HillAttribute | None = None  # present exactly when the class is ``hill``
+    source: CellSources
     notes: str = ""
     validated: bool = False
-    sources: FieldSources
-    frames: list[FrameVote] = Field(default_factory=list)  # per-frame agreement
-    conflict: bool = False  # the frames disagree on the class
+    evidence: list[FrameEvidence] = Field(default_factory=list)  # one per frame that shows the cell
+
+
+class SourceFrame(_Model):
+    """A profile frame the map was built from."""
+
+    frame_id: str
+    image: RepoPath | None = None
+    content_hash: str
+    labels: RepoPath | None = None  # its label file, if any
+    detected: bool = False  # the detector was run on it
+
+
+class DetectorRef(_Model):
+    detector_version: str
+    model_id: str
+    config: dict[str, Any]  # the CellClassifierConfig the map was detected with
 
 
 class BoardMapDocument(_Model):
+    """A ``tvw-board-map`` schema 1 file, field for field. A cell's ``hill`` is null (the file
+    omits it) unless its class is ``hill``."""
+
     kind: Literal["tvw-board-map"] = "tvw-board-map"
     schema_version: Literal[1] = Field(default=1, alias="schema")
-    calibration: dict[str, str]  # {"profile": RepoPath}
-    source_frames: list[str]  # frame ids merged
+    solver_version: str
+    profile: RepoPath  # the calibration profile the (u, v) are in
+    detector: DetectorRef | None = None  # null when no frame was run through the classifier
+    frames: list[SourceFrame]
     cells: list[BoardMapCell]
 
 
-class BoardMapRead(_Model):
+class CellConflicts(_Model):
+    """A cell whose frames disagree (`board_map.CellRecord.conflicts`). ``labels``: the frames'
+    labels differ. ``detector``: the detector's known labels differ between frames.
+    ``label-detector``: a known detector label differs from a label."""
+
+    u: int
+    v: int
+    kinds: list[ConflictKind]
+
+
+class BoardMapView(_Model):
+    """A map with what the studio derives from it: `merge_summary` and `conflicting_cells`."""
+
+    document: BoardMapDocument
+    summary: dict[str, Any]  # board_map.merge_summary
+    conflicts: list[CellConflicts]  # in (u, v) order
+
+
+class BoardMapRead(BoardMapView):
     """GET /api/board-map?path=..."""
 
     path: RepoPath
     file_hash: str
-    document: BoardMapDocument
 
 
 class BoardMapBuildRequest(_Model):
@@ -268,10 +316,31 @@ class BoardMapBuildRequest(_Model):
     Nothing is written; PUT the result to save it."""
 
     profile: RepoPath
-    label_files: list[RepoPath]
+    label_files: list[RepoPath] = Field(default_factory=list)
+    detect: bool = True  # run the cell classifier on the source frames
+    frame_ids: list[str] | None = None  # source frames; None: every profile frame (labelled
+    # frames when ``detect`` is false)
     model: RepoPath | None = None
-    configs: ConfigSet = Field(default_factory=ConfigSet)
-    base: RepoPath | None = None  # an existing map whose human fields and validated flags win
+    configs: ConfigSet = Field(default_factory=ConfigSet)  # ``cells``
+    base: RepoPath | None = None  # an existing map whose human work and validated cells are kept
+
+
+class CellEdit(_Model):
+    """One person's edit of one cell (`BoardMap.edit`); omitted fields are left as they are."""
+
+    u: int
+    v: int
+    cls: MapClass | None = Field(default=None, alias="class")
+    slope: Slope | None = None  # needs the cell to be a hill
+    notes: str | None = None
+    validated: bool | None = None
+
+
+class BoardMapEditRequest(_Model):
+    """POST /api/board-map/edit: apply edits to a map and return it. Nothing is written."""
+
+    document: BoardMapDocument
+    edits: list[CellEdit]
 
 
 class BoardMapWrite(_Model):
@@ -282,12 +351,19 @@ class BoardMapWrite(_Model):
     expected_hash: str | None = None
 
 
+class CellFrame(FrameEvidence):
+    """One frame's view of a cell."""
+
+    agrees: bool | None = None  # label and detector agree; null if either is missing
+
+
 class CellView(_Model):
     """GET /api/board-map/cell: one board cell across every frame that shows it."""
 
     u: int
     v: int
-    frames: list[FrameVote]
+    frames: list[CellFrame]
+    conflicts: list[ConflictKind]
     crop_urls: dict[str, str]  # frame_id -> GET /api/frames/crop URL
 
 
@@ -395,10 +471,11 @@ class Mistake(_Model):
 
 
 class EvalResult(_Model):
-    classes: list[str]  # matrix axes: label classes, then ``unknown`` as a predicted column
+    classes: list[str]  # the truth axis of ``confusion``: every label class, ``other`` last
     per_class: list[ClassScore]
-    confusion: list[list[int]]  # [truth][predicted], axes as `classes` and `predicted_labels`
-    predicted_labels: list[str]
+    predicted_labels: list[str]  # the predicted axis: the detector classes, then ``unknown``
+    confusion: list[list[int]]  # confusion[i][j]: cells labelled classes[i], predicted as
+    # predicted_labels[j]
     unknown_rate: float
     cell_count: int
     per_frame: dict[str, list[ClassScore]]  # by frame id

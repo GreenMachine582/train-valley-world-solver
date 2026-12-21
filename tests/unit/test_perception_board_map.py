@@ -147,7 +147,7 @@ def test_merge_refuses_evidence_from_frames_that_are_not_sources() -> None:
     with pytest.raises(ValueError, match="not a source frame"):
         _merge({"c": {(0, 0): "object"}}, {})
     with pytest.raises(ValueError, match="unknown label"):
-        _merge({"a": {(0, 0): "hill"}}, {})
+        _merge({"a": {(0, 0): "swamp"}}, {})
 
 
 def test_merge_refuses_detections_from_different_models() -> None:
@@ -284,7 +284,7 @@ BAD: dict[str, tuple[Mutation, str]] = {
     "duplicate cell": (_dup_cell, "listed twice"),
     "duplicate frame": (_dup_frame, "frame is listed twice"),
     "evidence frame": (_set(("cells", 0, "evidence", 0, "frame_id"), "z"), "does not list"),
-    "evidence label": (_set(("cells", 0, "evidence", 0, "label"), "hill"), "unknown label"),
+    "evidence label": (_set(("cells", 0, "evidence", 0, "label"), "swamp"), "unknown label"),
     "evidence empty": (
         _set(
             ("cells", 0, "evidence", 0),

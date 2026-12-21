@@ -59,7 +59,7 @@ from typing import Any, Literal, cast, get_args
 from tvw_solver import __version__
 from tvw_solver.perception import filters
 from tvw_solver.perception.calibration import BoardCalibration
-from tvw_solver.perception.cell_labels import LABEL_CLASSES, OTHER, LabelFile
+from tvw_solver.perception.cell_labels import HILL, LABEL_CLASSES, NOT_DETECTED, OTHER, LabelFile
 from tvw_solver.perception.cells import (
     CLASSES,
     UNKNOWN,
@@ -73,7 +73,6 @@ log = logging.getLogger(__name__)
 
 KIND = "tvw-board-map"
 SCHEMA = 1
-HILL = "hill"
 MAP_CLASSES: tuple[str, ...] = (*CLASSES, HILL, OTHER, UNKNOWN)
 DETECTOR_LABELS: tuple[str, ...] = (*CLASSES, UNKNOWN)
 CONFIDENCE_DIGITS = 4
@@ -99,6 +98,11 @@ class FrameEvidence:
     label: str | None = None
     detector: str | None = None
     confidence: float | None = None
+
+    @property
+    def agrees(self) -> bool:
+        """The frame's label and detector label agree (``other`` agrees with ``unknown``)."""
+        return _agrees(self)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -147,7 +151,11 @@ class CellRecord:
             out.append("labels")
         if len(claims) > 1:
             out.append("detector")
-        if labels and claims and (len(labels | claims) > 1 or OTHER in labels):
+        if (
+            labels
+            and claims
+            and (len(labels | claims) > 1 or any(x in NOT_DETECTED for x in labels))
+        ):
             out.append("label-detector")
         return tuple(out)
 
@@ -171,7 +179,7 @@ class CellRecord:
 def _agrees(e: FrameEvidence) -> bool:
     if e.label is None or e.detector is None:
         return False
-    return e.label == e.detector or (e.label == OTHER and e.detector == UNKNOWN)
+    return e.label == e.detector or (e.label in NOT_DETECTED and e.detector == UNKNOWN)
 
 
 @dataclass(frozen=True)
@@ -275,9 +283,13 @@ class BoardMap:
         """Build from a parsed document. Raises ``ValueError`` on anything malformed."""
         return _parse_map(d)
 
+    def to_json(self) -> str:
+        """The file text: `to_dict` as indented JSON with a final newline."""
+        return json.dumps(self.to_dict(), indent=1) + "\n"
+
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(self.to_dict(), indent=1) + "\n", encoding="utf-8")
+        path.write_text(self.to_json(), encoding="utf-8")
 
     @classmethod
     def load(cls, path: Path) -> BoardMap:
@@ -472,6 +484,25 @@ def _is_map_edit(rec: CellRecord) -> bool:
     return rec.class_source != "detector" and _derived_class(rec.evidence)[0] != rec.cls
 
 
+def _label_slope(slopes: Mapping[str, Mapping[Cell, str]] | None, key: Cell) -> str | None:
+    """The slope every labelled frame gives the cell, ``unknown`` if they differ, None if none."""
+    found = {m[key] for m in (slopes or {}).values() if key in m}
+    if not found:
+        return None
+    return next(iter(found)) if len(found) == 1 else "unknown"
+
+
+def _with_label_slope(rec: CellRecord, prev: CellRecord | None, slope: str | None) -> CellRecord:
+    if rec.hill is None:
+        return replace(
+            rec, hill=HillAttribute(cast(Slope, slope or "unknown")), hill_source="human"
+        )
+    keep = prev is not None and prev.validated
+    if rec.hill.slope == "unknown" and slope not in (None, "unknown") and not keep:
+        return replace(rec, hill=HillAttribute(cast(Slope, slope)), hill_source="human")
+    return rec
+
+
 def _detector_ref(detections: Mapping[str, CellClassification]) -> DetectorRef | None:
     refs = {
         (c.provenance.detector_version, c.provenance.model_id): c.provenance.config
@@ -491,8 +522,14 @@ def merge_board_map(
     labels: Mapping[str, Mapping[Cell, str]],
     detections: Mapping[str, CellClassification],
     existing: BoardMap | None = None,
+    slopes: Mapping[str, Mapping[Cell, str]] | None = None,
 ) -> BoardMap:
     """Merge per-frame labels and detections into a board map (no file access).
+
+    ``slopes`` (by frame id, then cell) are the slopes of labelled hills. A cell that comes out
+    as a hill without a hill attribute gets one from them (the slope all frames give, else
+    ``unknown``), source ``human``; an existing ``unknown`` slope is filled in the same way
+    unless the cell is validated.
 
     ``labels`` and ``detections`` are keyed by frame id; every key must be one of ``frames``.
     ``existing`` (a map of the same profile) keeps its validated cells and human edits (module
@@ -540,6 +577,8 @@ def merge_board_map(
                 rec = replace(rec, cls=prev.cls, class_source=kept)
             if rec.cls != HILL:  # a hill attribute only stays with a hill
                 rec = replace(rec, hill=None, hill_source=None)
+        if rec.cls == HILL:
+            rec = _with_label_slope(rec, prev, _label_slope(slopes, key))
         cells.append(rec)
     return BoardMap(
         profile=profile,
@@ -651,7 +690,11 @@ def build_board_map(
         for fid in chosen
     ]
     labels = {fid: {(c.u, c.v): c.cls for c in lf.cells} for fid, lf in by_frame.items()}
-    board = merge_board_map(profile, frames, labels, detections, existing)
+    slopes = {
+        fid: {(c.u, c.v): c.slope for c in lf.cells if c.slope is not None}
+        for fid, lf in by_frame.items()
+    }
+    board = merge_board_map(profile, frames, labels, detections, existing, slopes)
     summary = merge_summary(board)
     log.info(
         "board map built: %d cells, %d conflicting",

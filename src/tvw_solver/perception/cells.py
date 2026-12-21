@@ -415,6 +415,27 @@ def score(model: CellModel, features: FloatArray, temperature: float) -> Scores:
     return Scores(best.astype(np.int64), p[idx, best], z2[idx, best])
 
 
+@dataclass(frozen=True)
+class ClassScores:
+    """Every class's score for each feature row, columns in the model's class order."""
+
+    posterior: FloatArray  # (n, k) tempered posterior, rows sum to 1
+    distance: FloatArray  # (n, k) squared standardised distance
+
+
+def class_scores(model: CellModel, features: FloatArray, temperature: float) -> ClassScores:
+    """The per-class posterior and distance behind `score` (which keeps only the best class)."""
+    x = np.asarray(features, dtype=np.float64)
+    mu = np.array([c.mean for c in model.classes], dtype=np.float64)
+    sd = np.array([c.std for c in model.classes], dtype=np.float64)
+    z2 = (((x[:, None, :] - mu[None]) / sd[None]) ** 2).sum(axis=2)
+    ll = -0.5 * z2 - np.log(sd).sum(axis=1)[None]
+    t = ll / max(temperature, 1e-9)
+    p = np.exp(t - t.max(axis=1, keepdims=True))
+    p /= p.sum(axis=1, keepdims=True)
+    return ClassScores(p, z2)
+
+
 def decide(
     model: CellModel, features: FloatArray, config: CellClassifierConfig | None = None
 ) -> list[tuple[str, str, float, float, UnknownReason | None]]:

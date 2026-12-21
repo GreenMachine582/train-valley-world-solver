@@ -347,6 +347,13 @@ alone cover 546 cells and differ at one, (23, 5): `other` in `zoom-ladder-009`, 
 `zoom-ladder-013`. With the detector the map has 5653 cells, 487 where labels and detector agree, and 68 with a
 conflict (35 between the detector's frames, 38 between a label and the detector).
 
+#### Studio (scaffold)
+
+`tvw_solver.studio` is a local web GUI over perception, to label cells, cross-check the board map and tune
+detector configs ([ADR-006](decisions.md), contract in [studio-api.md](studio-api.md)). It is a FastAPI app
+behind the optional `gui` extra, served on 127.0.0.1 by `tvw-studio`, with plain-JS static files. It reuses
+`tvw_solver.perception` and holds no perception logic.
+
 ### State and mapping
 
 Responsibilities:

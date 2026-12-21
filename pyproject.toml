@@ -16,11 +16,21 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.13"]
+dev = [
+  "pytest>=8",
+  "ruff>=0.6",
+  "mypy>=1.13",
+  "httpx>=0.28",  # FastAPI TestClient for the studio tests (ADR-006)
+]
+gui = [
+  "fastapi>=0.115",  # the perception studio API (ADR-006)
+  "uvicorn>=0.34",  # serves it on localhost
+]
 
 [project.scripts]
 tvw-recon = "tvw_solver.recon_cli:main"
 tvw-detect = "tvw_solver.detect_cli:main"
+tvw-studio = "tvw_solver.studio.cli:main"
 
 [build-system]
 requires = ["hatchling"]

@@ -71,6 +71,10 @@ title = "Manually test the available actions and document their effects"
 type = "docs"
 phase = "p0-recon"
 owner = "you"
+summary = """
+The owner reports (unverified) that the game can lay track automatically between a start and an end point; test
+it here.
+"""
 acceptance = [
   "Each action tried is recorded with how it was triggered and the effect observed",
 ]

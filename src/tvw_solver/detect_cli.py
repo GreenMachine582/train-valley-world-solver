@@ -6,6 +6,8 @@
     tvw-detect cells <image> [--calibration profile.json] [--model M] [--cell-config C] [--out DIR]
     tvw-detect cells-fit <labels...> [--split train] [--root DIR] [--out model.json]
     tvw-detect cells-eval <labels...> [--split test] [--root DIR] [--model M]
+    tvw-detect board-map <profile> [labels...] [--root DIR] [--no-detect] [--frame ID ...]
+                         [--existing map.json] [--model M] [--cell-config C] --out map.json
 
 ``grid`` prints the grid model, or the refusal, as JSON on stdout. Writes ``<stem>.grid.json``
 (the same JSON plus the raw frame's path) and, when found, ``<stem>.grid-overlay.png`` into
@@ -33,6 +35,13 @@ on label files (``--split``, default test) and prints per-class precision, recal
 rate and the confusion matrix, overall and per frame. Paths inside label files are relative to
 ``--root`` (default: the current folder). Exit codes: 0 done, 1 bad input, 64 usage.
 
+``board-map`` builds a board map (perception/board_map.py) of one calibration profile from label
+files of that profile and, unless ``--no-detect``, the cell classifier run on every source frame
+(``--frame``, repeatable; default every profile frame). ``--existing`` keeps the validated cells
+and human edits of an earlier map of the profile. The profile path is relative to ``--root``,
+like the paths in label files. Writes the map to ``--out`` and prints its summary (cells,
+agreements, conflicts by kind) as JSON. Exit codes: 0 written, 1 bad input, 64 usage.
+
 Never writes next to the input frames.
 """
 
@@ -54,6 +63,7 @@ from tvw_solver.perception import (
     GridModel,
     detect_grid,
 )
+from tvw_solver.perception.board_map import BoardMap, build_board_map, merge_summary
 from tvw_solver.perception.cell_labels import (
     evaluate,
     fit_from_labels,
@@ -156,6 +166,23 @@ def build_parser() -> argparse.ArgumentParser:
             e.add_argument(
                 "--model", type=Path, help="cell model JSON (default: the packaged model)"
             )
+    b = sub.add_parser("board-map", help="merge labels and detections into a board map")
+    b.add_argument("profile", help="calibration profile, relative to --root")
+    b.add_argument("labels", type=Path, nargs="*", help="label files of that profile")
+    b.add_argument(
+        "--root",
+        type=Path,
+        default=Path(),
+        help="folder the profile and label paths are relative to",
+    )
+    b.add_argument("--no-detect", action="store_true", help="labels only: do not run the detector")
+    b.add_argument(
+        "--frame", action="append", dest="frames", help="source frame id (repeatable; default all)"
+    )
+    b.add_argument("--existing", type=Path, help="earlier map whose human work is kept")
+    b.add_argument("--model", type=Path, help="cell model JSON (default: the packaged model)")
+    b.add_argument("--cell-config", type=Path, help="JSON object of CellClassifierConfig overrides")
+    b.add_argument("--out", type=Path, required=True, help="board map file to write")
     return parser
 
 
@@ -278,6 +305,22 @@ def _run_cells_eval(args: argparse.Namespace) -> int:
     return EXIT_FOUND
 
 
+def _run_board_map(args: argparse.Namespace) -> int:
+    board = build_board_map(
+        args.root,
+        args.profile,
+        [load_labels(p) for p in args.labels],
+        detect=not args.no_detect,
+        frame_ids=args.frames,
+        model=None if args.model is None else CellModel.load(args.model),
+        config=load_cell_config(args.cell_config),
+        existing=None if args.existing is None else BoardMap.load(args.existing),
+    )
+    board.save(args.out)
+    print(json.dumps({"map": str(args.out), **merge_summary(board)}, indent=2))
+    return EXIT_FOUND
+
+
 def _run_grid(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
     image = load_rgb(args.image)
@@ -390,6 +433,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_cells_fit(args)
         if args.command == "cells-eval":
             return _run_cells_eval(args)
+        if args.command == "board-map":
+            return _run_board_map(args)
         return _run_grid(args)
     except (OSError, ValueError) as exc:
         print(f"tvw-detect: error: {exc}", file=sys.stderr)

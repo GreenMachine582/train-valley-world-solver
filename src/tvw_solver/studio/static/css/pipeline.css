@@ -1,0 +1,55 @@
+/* The pipeline inspector (js/pipeline/*). Colours come from the variables in style.css. */
+.pipeline-view { flex: 1; display: flex; min-width: 0; min-height: 0; }
+.pipe-side { width: 340px; }
+.pipe-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tabs { display: flex; gap: 2px; padding: 6px 10px 0; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.tab { border-radius: 4px 4px 0 0; border-bottom: none; display: flex; flex-direction: column; align-items: flex-start; line-height: 1.2; min-width: 110px; }
+.tab .dim { font-size: 11px; min-height: 13px; }
+.tab.active { background: #24415f; border-color: var(--accent); }
+.tab.err { border-color: var(--bad); }
+.tab-row { flex: 1; min-height: 0; display: flex; }
+.tab-content { flex: 1; min-width: 0; overflow: auto; padding: 8px 12px; }
+.detail-pane { width: 330px; flex: none; overflow-y: auto; border-left: 1px solid var(--line); background: var(--panel); padding: 8px; }
+.stage-body.split { display: flex; gap: 16px; align-items: flex-start; }
+.overlay-wrap { flex: 1; min-width: 0; }
+.overlay { max-width: 100%; height: auto; display: block; border: 1px solid var(--line); }
+.bad { color: var(--bad); }
+.dim { color: var(--dim); }
+h4 { margin: 10px 0 4px; font-size: 12px; color: var(--dim); text-transform: uppercase; letter-spacing: .05em; }
+table.kv { border-collapse: collapse; }
+table.kv th { text-align: left; font-weight: normal; color: var(--dim); padding: 1px 12px 1px 0; }
+table.kv td { padding: 1px 8px 1px 0; font-variant-numeric: tabular-nums; }
+.table-wrap { overflow: auto; max-height: calc(100vh - 220px); border: 1px solid var(--line); }
+table.grid-table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.grid-table th, .grid-table td { padding: 2px 8px; border-bottom: 1px solid #2c323b; text-align: right; white-space: nowrap; }
+.grid-table th { position: sticky; top: 0; background: var(--panel); }
+.grid-table th.sortable { cursor: pointer; }
+.grid-table tbody tr, .grid-table tr { cursor: default; }
+.grid-table tr.current td { outline: 1px solid var(--accent); outline-offset: -1px; }
+.grid-table tr.failed td { color: var(--bad); }
+.patches { display: flex; flex-wrap: wrap; gap: 6px; }
+.patch { display: flex; flex-direction: column; align-items: center; padding: 2px; border: 2px solid var(--line); background: #11141a; font-size: 10px; }
+.patch img { width: 48px; height: 48px; image-rendering: pixelated; display: block; }
+.patch.selected { outline: 2px solid var(--accent); }
+.big-patch { width: 160px; height: 160px; image-rendering: pixelated; border: 1px solid var(--line); }
+.bar { display: inline-block; height: 8px; background: #6b7380; vertical-align: middle; }
+.settings-head { justify-content: space-between; }
+.settings details { border: 1px solid var(--line); border-radius: 4px; margin-bottom: 6px; }
+.settings summary { cursor: pointer; padding: 4px 8px; font-weight: 600; }
+.changed-count { color: #ffb347; font-weight: normal; }
+.fields { padding: 4px 8px; display: flex; flex-direction: column; gap: 3px; }
+.field { display: grid; grid-template-columns: 1fr 90px 64px 20px; gap: 4px; align-items: center; }
+.field label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.field.changed label { color: #ffb347; font-weight: 600; }
+.field input[type=range] { width: 100%; padding: 0; }
+.field input.num { width: 100%; padding: 1px 4px; }
+.field.list { grid-template-columns: 1fr 20px; }
+.field.list label { grid-column: 1; grid-row: 1; }
+.field.list button.reset { grid-column: 2; grid-row: 1; }
+.field .list-inputs { grid-column: 1 / 3; grid-row: 2; display: flex; gap: 2px; }
+.field .list-inputs input { width: 100%; min-width: 0; padding: 1px 2px; }
+.field button.reset { padding: 0 3px; visibility: hidden; }
+.export-box { margin-top: 6px; }
+.export-box a { color: var(--accent); }
+.cmd { background: #11141a; border: 1px solid var(--line); padding: 6px; white-space: pre-wrap; word-break: break-all; font-size: 11px; user-select: all; }
+.cell-detail .swatch { display: inline-block; vertical-align: middle; }

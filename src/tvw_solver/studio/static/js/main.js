@@ -2,15 +2,17 @@
 
 import { api, MOCK } from "./api.js";
 import { h } from "./dom.js";
+import { mountEvalView } from "./eval/eval-view.js";
 import { mountLabelView } from "./label-view.js";
 import { mountBoardView } from "./board/board-view.js";
+import { mountPipelineView } from "./pipeline/pipeline-view.js";
 
 /** @type {Record<string, {title: string, note?: string, mount?: (root: HTMLElement) => Promise<void>}>} */
 const VIEWS = {
   label: { title: "Label", mount: mountLabelView },
   board: { title: "Board", mount: mountBoardView },
-  pipeline: { title: "Pipeline", note: "The stage-by-stage pipeline inspector arrives with task studio-pipeline-inspector." },
-  eval: { title: "Eval", note: "The evaluation view arrives with task studio-eval-view." },
+  pipeline: { title: "Pipeline", mount: mountPipelineView },
+  eval: { title: "Eval", mount: mountEvalView },
 };
 
 const view = /** @type {HTMLElement} */ (document.getElementById("view"));

@@ -291,10 +291,19 @@ export async function mountLabelView(root) {
     sessions = await api.sessions();
     if (!sessions.length) throw new Error("no calibration profiles found under the studio root");
     refreshChrome();
-    const target = hashTarget();
-    const profile = sessions.some((/** @type {any} */ s) => s.profile === target.profile) ? target.profile : sessions[0].profile;
-    await openSession(/** @type {string} */ (profile), target.frame);
-    if (target.cell && profile === target.profile) fc.focusCell(target.cell[0], target.cell[1]);
+    // Links: #/label?label_file=<path>&u=..&v=.. (eval view) or #/label?profile=..&frame=..&cell=u,v (board view).
+    const link = new URLSearchParams(location.hash.split("?")[1] ?? "");
+    const linked = link.get("label_file");
+    if (linked) {
+      const doc = (await api.readLabels(linked)).document;
+      await openSession(doc.calibration.profile, doc.frame_id);
+      fc.focusCell(Number(link.get("u")), Number(link.get("v")));
+    } else {
+      const target = hashTarget();
+      const profile = sessions.some((/** @type {any} */ s) => s.profile === target.profile) ? target.profile : sessions[0].profile;
+      await openSession(/** @type {string} */ (profile), target.frame);
+      if (target.cell && profile === target.profile) fc.focusCell(target.cell[0], target.cell[1]);
+    }
   } catch (e) {
     root.replaceChildren(h("p", { class: "placeholder" }, [`Could not start the label view: ${e instanceof Error ? e.message : e}`]));
   }

@@ -68,4 +68,74 @@ The board view needs the real API: it does not work in mock mode. The screenshot
 Modules: `api.js` (client), `mock.js`, `label-state.js` (labels, undo, dirty), `frame-canvas.js` (drawing and
 pointer), `viewport.js`, `cells-model.js`, `filters.js`, `colors.js`, `label-view.js` (the page), `main.js` (nav).
 The board view is in `js/board/` (`board-view.js` the page, `board-canvas.js`, `board-model.js` geometry and filters,
-`cell-panel.js`, `board-api.js`) with `css/board.css`. The Pipeline and Eval tabs are placeholders for later tasks.
+`cell-panel.js`, `board-api.js`) with `css/board.css`.
+
+Opening a cell from elsewhere: `#/label?label_file=<path>&u=<u>&v=<v>` opens the frame of that label file and
+outlines the cell in yellow (`FrameCanvas.focusCell`). The eval view uses it, and the board view links with `#/label?profile=..&frame=..&cell=u,v`; the view name is the hash up to `?`.
+
+## Eval view
+
+![The eval view on the EXP-007 test split, with the object to unknown matrix cell selected](images/studio-eval-view.png)
+
+`tvw-detect cells-eval` in the browser, through `POST /api/eval`. Needs the real API (not `?mock=1`).
+
+- **Inputs:** a folder of label files (default: the first folder that has any), a split filter (`test`, `train`
+  or `all`), the files to include (default: all of the split) and an optional model path (default: the packaged
+  model). The cell config is the default one.
+- **Overall:** accuracy, wrong rate and unknown rate as `cells-eval` reports them (cells of a detector class;
+  unknown counts against accuracy, not as wrong), computed from the confusion matrix in `eval/metrics.js`, and the
+  cell count. A test checks them against the CLI on the EXP-007 labels.
+- **Per class:** precision, recall and support. `hill` and `other` have no precision or recall (n/a).
+- **Confusion matrix:** truth rows by predicted columns, an HTML table with counts in the cells on a sequential
+  blue scale; "normalise each row" shows the share of each truth class. Each cell is a button with a text label
+  (`truth X, predicted Y: N cells`). A truth `hill` or `other` predicted `unknown` is right, not a mistake.
+- **Mistakes:** click a matrix cell, or a class row (every mistake with that truth), to list the mistaken cells,
+  most confident first, each with a crop from `/api/frames/crop`, its frame, `u`, `v`, truth, prediction and
+  confidence, and an "open in label view" link (the hash route above).
+- **Compare:** tick "compare with a second run" to run again with another model and/or a cells config (JSON of
+  `CellClassifierConfig` fields) and see B's overall rates, B's precision and recall and the change per class.
+  The matrix and mistake list show run A.
+
+Modules: `eval/eval-view.js` (the page), `eval/eval-api.js` (the calls), `eval/metrics.js` (rates, colour scale,
+deltas) and `css/eval.css` (loaded by the view). Only `main.js` knows about the view.
+
+## Pipeline view
+
+![The pipeline inspector on an EXP-007 frame, with min confidence raised to 0.95](images/studio-pipeline-inspector.png)
+
+Pick a calibration profile and a frame; each stage of the CV pipeline shows its output in a tab, with the time the
+stage took on the tab:
+
+- **Grid detection** (`POST /api/pipeline/grid`): the detected lines over the frame, the confidence measurements
+  and the lattice region, or the refusal with its reason and measurements.
+- **Calibration** (`/calibrate`): per frame, the grid RMS, the registration offset, inliers, residual (cells and
+  px) and margin, or the failure reason. It places the reference frame and the chosen frame; tick "every frame"
+  for the whole session (slower).
+- **Cell patches** (`/cells`): the resampled patch of every classifiable cell, framed in its decision's class
+  colour (white for `unknown`). Click one for its patch, features, posterior and distance per class.
+- **Features**: a table with each feature shaded by its z-score over the cells shown, sortable by column.
+- **Scores and decision**: the posterior per class, the decision, the unknown reason (`low-confidence` or
+  `far-from-classes`) and the smallest distance, sortable, with the decision and reason counts.
+
+The settings panel is generated from `GET /api/defaults`: one group per config (`GridDetectionConfig`,
+`CalibrationConfig`, `CellClassifierConfig`), a row per field. A number field gets a number input and a slider
+whose range comes from the default (`[0, 1]` for a default in (0, 1], else `[0, 3 x default]`; integers stay
+integers; a default of `0`, such as a seed, has no slider; `std_floor` has one input per element). A field that
+differs from its default is orange and has a reset button; each group says how many fields changed, and "Reset
+all" restores every default. Changing a field re-runs, after 400 ms without further edits, the stage it belongs to
+and the stages after it: grid settings re-run grid detection and calibration, calibration settings calibration,
+cell settings the cells stage. The cells stage reads the frame's saved calibration profile (`/api/pipeline/cells`
+takes a profile, not the calibration stage's output), so grid and calibration settings do not reach it, as with
+`tvw-detect cells --calibration`. A stale response (a newer run of the stage started meanwhile) is dropped.
+Only the changed fields are sent; the server completes the rest.
+
+**Export config** posts the changed fields to `POST /api/pipeline/export-config` and offers the validated, complete
+configs as three downloads, `grid-config.json`, `calibration-config.json` and `cell-config.json`, with the
+`tvw-detect` commands that load them (`--config`, `--calibration-config`, `--cell-config`), for example
+`tvw-detect cells <frame> --calibration <profile> --cell-config cell-config.json --out out`. Saved in one folder,
+the commands give the studio's result: `tests/unit/test_studio_pipeline_export.py` checks it on an EXP-007 frame
+(the same label and unknown reason for every cell, and the same grid).
+
+The inspector runs the real stages, so it does not work in mock mode. Modules: `js/pipeline/pipeline-view.js`
+(page, stage runs, export), `config-model.js` (config state, diff, slider ranges), `settings-panel.js`,
+`stage-views.js`, `pipeline-api.js`, and `css/pipeline.css` (loaded by the view).

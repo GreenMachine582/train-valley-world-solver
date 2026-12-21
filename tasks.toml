@@ -427,6 +427,8 @@ A board-space map of a session, coloured by class with hills shaded. Clicking a 
 every frame that shows it, with that frame's label and detection. Cells whose frames disagree are flagged,
 and each cell can be marked validated, which is saved in the board map.
 """
+# Done in #29.
+status = "done"
 acceptance = [
   "One board cell can be seen across all its frames side by side",
   "Conflicting cells are flagged, and the validated state is saved to the board map file",
@@ -443,6 +445,8 @@ For one frame: grid detection lines, calibration residuals, cell patches, featur
 Controls for the fields of GridDetectionConfig, CalibrationConfig and CellClassifierConfig re-run the
 stage, and the result exports as a config JSON that `tvw-detect --config` loads.
 """
+# Done in #28.
+status = "done"
 acceptance = [
   "Each stage's output can be viewed for a frame, and changing a config field re-runs that stage",
   "An exported config loads in `tvw-detect` and gives the same result as the studio",
@@ -458,9 +462,28 @@ summary = """
 `cells-eval` in the GUI: per-class precision and recall and a confusion matrix. Clicking a matrix cell lists
 the mistaken cells and opens them in the label view.
 """
+# Done in #27.
+status = "done"
 acceptance = [
   "The numbers match `tvw-detect cells-eval` on the same label files",
   "Each confusion-matrix entry links to its cells in the label view",
+]
+
+[[tasks]]
+id = "studio-polish"
+title = "Close the studio gaps found while building it"
+type = "feat"
+phase = "p1s-studio"
+depends_on = ["studio-board-view", "studio-pipeline-inspector", "studio-eval-view"]
+summary = """
+Small follow-ups from waves 2 and 3, to do after the owner's first label pass shows which matter: a
+`GET /api/board-maps` list (the board view guesses `board-map-<name>.json`); let the pipeline's cells stage
+use the calibration stage's output, not only a saved profile; mock data for the board, pipeline and eval
+views; and fix what the owner finds when clicking through (painting, saving, the 409 banner, the board
+cell panel and keys were not exercised in a real browser by the workers).
+"""
+acceptance = [
+  "Each item is done or recorded as not needed, and the owner's reported studio bugs are fixed",
 ]
 
 [[tasks]]

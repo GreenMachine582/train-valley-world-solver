@@ -38,9 +38,7 @@ Done when repeated captures produce stable geometry, a static level can be repre
 
 Done when the owner can label cells, see one board cell across every frame that shows it, mark the board map validated, and tune detector configs from a local web GUI.
 
-- [ ] **(any)** Cross-reference board cells across frames and validate the map
-- [ ] **(any)** Inspect and tune the CV pipeline stage by stage
-- [ ] **(any)** Show detector evaluation in the studio
+- [ ] **(any)** Close the studio gaps found while building it
 - [ ] **(you)** Label and validate the EXP-007 frames in the studio
 - [ ] **(you)** Try a CV node editor as a scratchpad for filters
 

@@ -47,6 +47,7 @@ export class FrameCanvas {
     this.image = image;
     this.cells = cells;
     this.hovered = null;
+    this.marked = null;
     this.userMoved = false; // until the user pans or zooms, a resize refits the frame
     this.resize(true);
   }
@@ -108,6 +109,14 @@ export class FrameCanvas {
       if (on) this.#drawMarks(ctx, c, label, px);
     }
     ctx.globalAlpha = 1;
+    if (this.marked) {
+      ctx.beginPath();
+      this.marked.polygon.forEach(([qx, qy], i) => (i ? ctx.lineTo(qx, qy) : ctx.moveTo(qx, qy)));
+      ctx.closePath();
+      ctx.strokeStyle = "#ffe14d";
+      ctx.lineWidth = 4 * px;
+      ctx.stroke();
+    }
     if (this.hovered) {
       ctx.beginPath();
       this.hovered.polygon.forEach(([qx, qy], i) => (i ? ctx.lineTo(qx, qy) : ctx.moveTo(qx, qy)));
@@ -240,6 +249,19 @@ export class FrameCanvas {
     window.addEventListener("keyup", (e) => {
       if (e.code === "Space") this.#space = false;
     });
+  }
+
+  /** Outline a cell (a link from the eval view) and centre the view on it. */
+  markCell(/** @type {import("./cells-model.js").Cell} */ cell) {
+    this.marked = cell;
+    const r = this.canvas.getBoundingClientRect();
+    const cx = cell.polygon.reduce((a, p) => a + p[0], 0) / cell.polygon.length;
+    const cy = cell.polygon.reduce((a, p) => a + p[1], 0) / cell.polygon.length;
+    this.view.scale = Math.max(this.view.scale, 2);
+    this.view.x = r.width / 2 - cx * this.view.scale;
+    this.view.y = r.height / 2 - cy * this.view.scale;
+    this.userMoved = true;
+    this.render();
   }
 
   fitToWindow() {

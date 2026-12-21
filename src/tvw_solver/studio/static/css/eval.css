@@ -1,0 +1,32 @@
+.eval-view { flex: 1; display: flex; min-width: 0; min-height: 0; }
+.eval-view .sidebar { width: 300px; flex: none; overflow: auto; padding: 8px 10px; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+.eval-view .sidebar h3, .eval-view .results h3 { margin: 0 0 4px; font-size: 12px; text-transform: uppercase; color: var(--dim); letter-spacing: .04em; }
+.eval-view .sidebar input[type=text], .eval-view .sidebar select, .eval-view .sidebar textarea { width: 100%; }
+.eval-view textarea { font: 12px monospace; color: var(--fg); background: #2d333c; border: 1px solid var(--line); border-radius: 4px; min-height: 52px; }
+.eval-view .files { max-height: 200px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; padding: 4px; }
+.eval-view .files label, .eval-view label.row { display: flex; gap: 6px; align-items: center; }
+.eval-view .results { flex: 1; overflow: auto; padding: 10px 14px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.eval-view .cards { display: flex; gap: 10px; flex-wrap: wrap; }
+.eval-view .card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; min-width: 120px; }
+.eval-view .card b { display: block; font-size: 20px; }
+.eval-view table { border-collapse: collapse; }
+.eval-view th, .eval-view td { padding: 3px 8px; border: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
+.eval-view th { background: #2d333c; font-weight: 600; }
+.eval-view th[scope=row], .eval-view td.name { text-align: left; }
+.eval-view .matrix td { padding: 0; min-width: 76px; }
+.eval-view .matrix td button { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 6px 8px; cursor: pointer; text-align: center; }
+.eval-view .matrix td button:focus-visible { outline: 3px solid #ffe14d; outline-offset: -3px; }
+.eval-view .matrix td.selected { outline: 3px solid #ffe14d; outline-offset: -3px; }
+.eval-view .matrix td.diag { box-shadow: inset 0 0 0 1px #fff4; }
+.eval-view tr.pick { cursor: pointer; }
+.eval-view tr.pick:hover td, .eval-view tr.pick:hover th { background: #2d333c; }
+.eval-view tr.selected td, .eval-view tr.selected th { background: #24415f; }
+.eval-view .dim { color: var(--dim); }
+.eval-view .up { color: #6fdc8c; }
+.eval-view .down { color: var(--bad); }
+.eval-view .mistakes { display: flex; flex-wrap: wrap; gap: 8px; }
+.eval-view .mistake { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px; width: 190px; font-size: 12px; display: flex; flex-direction: column; gap: 2px; }
+.eval-view .mistake img { width: 96px; height: 96px; image-rendering: pixelated; background: #000; align-self: center; }
+.eval-view .mistake a { color: var(--accent); }
+.eval-view .error { color: var(--bad); }
+.eval-view .compare { display: grid; grid-template-columns: 1fr; gap: 4px; }

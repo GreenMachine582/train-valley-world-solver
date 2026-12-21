@@ -287,7 +287,7 @@ id = "cells-2"
 title = "Second cell detector from the reviewed labels and the catalogue"
 type = "feat"
 phase = "p1-perception"
-depends_on = ["cell-class-catalogue", "capture-second-level"]
+depends_on = ["cell-class-catalogue", "capture-second-level", "studio-label-pass"]
 summary = """
 Apply the label corrections, add the catalogue classes that have examples (track, station, train...),
 add features such as stripe energy only where the new data shows the need, and measure on the second
@@ -319,12 +319,177 @@ acceptance = [
 ]
 
 # ---------------------------------------------------------------------------
+# Phase 1S: Perception studio
+# ---------------------------------------------------------------------------
+
+[phases.p1s-studio]
+title = "Phase 1S: Perception studio"
+order = 2
+summary = "**Goal:** label, cross-check and validate the extracted board interactively, and inspect the CV pipeline stage by stage."
+done_when = "the owner can label cells, see one board cell across every frame that shows it, mark the board map validated, and tune detector configs from a local web GUI."
+# Waves: studio-scaffold and board-map-model in parallel; then studio-api and studio-label-ui in parallel
+# (the UI builds against docs/studio-api.md); then the board view, pipeline inspector and eval view in parallel.
+# Front-end tasks: plain JS and canvas served as static files, no npm and no build step.
+# User-reported, unverified (AGENTS.md rule 1): each hill has its own gradient and direction, which allows
+# ramp-like track; the game can lay track automatically between a start and an end point.
+
+[[tasks]]
+id = "studio-scaffold"
+title = "Scaffold the perception studio web app and its API contract"
+type = "feat"
+phase = "p1s-studio"
+depends_on = ["cv-object-detection"]
+summary = """
+ADR-006: FastAPI and uvicorn in an optional `[gui]` extra (httpx in dev for tests). Package
+`src/tvw_solver/studio/` with an app factory and `static/`, and a `tvw-studio` script that serves the
+repository on localhost only. Write the API contract in docs/studio-api.md, with pydantic models, so the
+API and the UI can be built in parallel.
+"""
+acceptance = [
+  "ADR-006 records the choice of FastAPI and uvicorn and why they are an optional extra",
+  "`tvw-studio` starts a localhost-only server with a health endpoint, covered by a TestClient test",
+  "docs/studio-api.md defines every endpoint the wave-2 and wave-3 tasks use, with request and response models",
+]
+
+[[tasks]]
+id = "board-map-model"
+title = "Define the board map file, one record per board cell"
+type = "feat"
+phase = "p1s-studio"
+depends_on = ["cv-object-detection"]
+summary = """
+`perception/board_map.py`: a `tvw-board-map` schema 1 file keyed by (u, v) in one calibration profile. Each
+cell has a class from docs/cell-classes.md, an optional hill attribute (`slope`: unknown, u+, u-, v+ or v-),
+notes, a `validated` flag, and a source per field (detector, human, both). Builders merge label files and
+detector results across a session's frames and record per-frame agreement and conflicts. Add `hill` to
+docs/cell-classes.md, and the user's report of automatic track placement to the test-player-actions summary.
+"""
+acceptance = [
+  "A board map round-trips to JSON and records its calibration profile and source frames",
+  "Merging labels and detections reports each cell's per-frame agreement and conflicts, tested on EXP-007",
+  "`hill` with its slope field is in docs/cell-classes.md, marked user-reported",
+]
+
+[[tasks]]
+id = "studio-api"
+title = "Serve frames, cells, detections, labels and the map over the API"
+type = "feat"
+phase = "p1s-studio"
+depends_on = ["studio-scaffold", "board-map-model"]
+summary = """
+Endpoints from docs/studio-api.md: sessions and frames (PNG), each frame's cell polygons from its
+calibration, the cells detector run on a frame, label files read and written in the existing
+`tvw-cell-labels` format (marked human-reviewed when saved from the studio), and the board map get and put.
+Reuse perception.calibration, perception.cells, perception.cell_labels and perception.board_map; no
+perception logic in the studio package.
+"""
+acceptance = [
+  "Every endpoint in docs/studio-api.md is implemented and tested with TestClient on EXP-007 frames",
+  "Labels saved through the API load with cell_labels and pass `tvw-detect cells-eval`",
+]
+
+[[tasks]]
+id = "studio-label-ui"
+title = "Label cells on a frame in the studio"
+type = "feat"
+phase = "p1s-studio"
+depends_on = ["studio-scaffold"]
+summary = """
+The frame view: the calibrated grid drawn over the frame, click or brush to set a class, a hotkey per class,
+the hill slope set per cell, and the detector's class and confidence shown beside each label with
+disagreements highlighted. Build against docs/studio-api.md with a mock JSON fixture until studio-api merges.
+"""
+acceptance = [
+  "A frame's cells can be labelled and saved, and disagreements with the detector are visible",
+  "The PR shows a screenshot of the view on an EXP-007 frame",
+]
+
+[[tasks]]
+id = "studio-board-view"
+title = "Cross-reference board cells across frames and validate the map"
+type = "feat"
+phase = "p1s-studio"
+depends_on = ["studio-api", "studio-label-ui"]
+summary = """
+A board-space map of a session, coloured by class with hills shaded. Clicking a cell shows its crop from
+every frame that shows it, with that frame's label and detection. Cells whose frames disagree are flagged,
+and each cell can be marked validated, which is saved in the board map.
+"""
+acceptance = [
+  "One board cell can be seen across all its frames side by side",
+  "Conflicting cells are flagged, and the validated state is saved to the board map file",
+]
+
+[[tasks]]
+id = "studio-pipeline-inspector"
+title = "Inspect and tune the CV pipeline stage by stage"
+type = "feat"
+phase = "p1s-studio"
+depends_on = ["studio-api", "studio-label-ui"]
+summary = """
+For one frame: grid detection lines, calibration residuals, cell patches, features and per-class scores.
+Controls for the fields of GridDetectionConfig, CalibrationConfig and CellClassifierConfig re-run the
+stage, and the result exports as a config JSON that `tvw-detect --config` loads.
+"""
+acceptance = [
+  "Each stage's output can be viewed for a frame, and changing a config field re-runs that stage",
+  "An exported config loads in `tvw-detect` and gives the same result as the studio",
+]
+
+[[tasks]]
+id = "studio-eval-view"
+title = "Show detector evaluation in the studio"
+type = "feat"
+phase = "p1s-studio"
+depends_on = ["studio-api", "studio-label-ui"]
+summary = """
+`cells-eval` in the GUI: per-class precision and recall and a confusion matrix. Clicking a matrix cell lists
+the mistaken cells and opens them in the label view.
+"""
+acceptance = [
+  "The numbers match `tvw-detect cells-eval` on the same label files",
+  "Each confusion-matrix entry links to its cells in the label view",
+]
+
+[[tasks]]
+id = "studio-label-pass"
+title = "Label and validate the EXP-007 frames in the studio"
+type = "docs"
+phase = "p1s-studio"
+owner = "you"
+depends_on = ["studio-label-ui", "studio-board-view"]
+summary = """
+Review every EXP-007 label frame in the studio (dark-terrain, red-tile and object first), mark hills and
+their slope where you can tell, and mark the board map cells validated. This replaces the corrections table
+in docs/cell-classes.md.
+"""
+acceptance = [
+  "Every EXP-007 label file is marked human-reviewed",
+  "The session's board map has its validated cells saved",
+]
+
+[[tasks]]
+id = "cv-gui-scratchpad"
+title = "Try a CV node editor as a scratchpad for filters"
+type = "docs"
+phase = "p1s-studio"
+owner = "you"
+summary = """
+Optional. Try opencv-pg (https://pypi.org/project/opencv-pg) or Multimodal-Node-Editor on a few saved
+frames, for example to find a filter that separates striped tiles or hills. Note in one or two lines whether
+it is worth using next to the studio's pipeline inspector.
+"""
+acceptance = [
+  "A short note on the tool and what it showed is added to the experiment log or this task",
+]
+
+# ---------------------------------------------------------------------------
 # Phase 2: Internal model and offline solver
 # ---------------------------------------------------------------------------
 
 [phases.p2-offline-solver]
 title = "Phase 2: Internal model and offline solver"
-order = 2
+order = 3
 summary = "**Goal:** solve a simplified level representation without controlling the game."
 done_when = "the planner solves known test maps, invalid plans are rejected, and results are reproducible and explainable."
 
@@ -384,7 +549,7 @@ acceptance = [
 
 [phases.p3-interaction]
 title = "Phase 3: Controlled game interaction"
-order = 3
+order = 4
 summary = "**Goal:** execute a small, verified sequence in the live application."
 done_when = "a known action sequence can be executed repeatably, and divergence is detected rather than silently ignored."
 
@@ -446,7 +611,7 @@ acceptance = [
 
 [phases.p4-closed-loop]
 title = "Phase 4: Closed-loop solving"
-order = 4
+order = 5
 summary = "**Goal:** complete one representative level against explicit criteria."
 done_when = "one representative level can be completed end-to-end, success is confirmed by the game, and failures are diagnosable from logs and screenshots."
 
@@ -496,7 +661,7 @@ acceptance = [
 
 [phases.p5-dataset-ml]
 title = "Phase 5: Dataset and ML"
-order = 5
+order = 6
 summary = "**Goal:** introduce learning where it improves measurable performance."
 done_when = "ML has a measured advantage on a defined task, evaluation is separated from training data, and model inference is integrated without coupling it to planning or control."
 
@@ -557,7 +722,7 @@ acceptance = [
 
 [phases.p6-robustness]
 title = "Phase 6: Robustness and broader coverage"
-order = 6
+order = 7
 summary = "**Goal:** support more level types and operating conditions."
 done_when = "the tasks below hold, with completion rate, solve quality and runtime measured by regression benchmarks."
 

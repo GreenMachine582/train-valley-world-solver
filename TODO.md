@@ -32,6 +32,22 @@ Done when repeated captures produce stable geometry, a static level can be repre
 - [ ] **(any)** Add OCR only where text extraction is necessary
 - [ ] **(any)** Save annotated screenshots with confidence information
 
+## Phase 1S: Perception studio
+
+**Goal:** label, cross-check and validate the extracted board interactively, and inspect the CV pipeline stage by stage.
+
+Done when the owner can label cells, see one board cell across every frame that shows it, mark the board map validated, and tune detector configs from a local web GUI.
+
+- [ ] **(any)** Scaffold the perception studio web app and its API contract
+- [ ] **(any)** Define the board map file, one record per board cell
+- [ ] **(any)** Serve frames, cells, detections, labels and the map over the API
+- [ ] **(any)** Label cells on a frame in the studio
+- [ ] **(any)** Cross-reference board cells across frames and validate the map
+- [ ] **(any)** Inspect and tune the CV pipeline stage by stage
+- [ ] **(any)** Show detector evaluation in the studio
+- [ ] **(you)** Label and validate the EXP-007 frames in the studio
+- [ ] **(you)** Try a CV node editor as a scratchpad for filters
+
 ## Phase 2: Internal model and offline solver
 
 **Goal:** solve a simplified level representation without controlling the game.

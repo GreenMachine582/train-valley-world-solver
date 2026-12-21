@@ -157,6 +157,18 @@ EXP-007 labels were made by an agent and still need review. Details:
 [EXP-007](experiments/experiment-log.md#-exp-007--cell-classification-on-the-calibrated-grid) and
 [architecture.md](docs/architecture.md#cell-classification-implemented).
 
+### Perception studio
+
+`tvw-studio` serves a local web GUI (labelling, board cross-checking and pipeline tuning are being built, see
+Phase 1S in [TODO.md](TODO.md)). It needs the optional `gui` extra and binds `127.0.0.1` only:
+
+```powershell
+uv pip install --python .venv/Scripts/python.exe -e ".[gui]"
+.venv\Scripts\tvw-studio --root . --port 8765
+```
+
+The API contract is [docs/studio-api.md](docs/studio-api.md); the choice of FastAPI is ADR-006.
+
 ## 📚 Docs
 
 | Doc | Covers |
@@ -168,6 +180,7 @@ EXP-007 labels were made by an agent and still need review. Details:
 | [docs/cell-classes.md](docs/cell-classes.md) | 🧱 What a board cell can show: the class catalogue, candidates and label corrections |
 | [docs/roadmap.md](docs/roadmap.md) | 🗺️ The staged plan, Phases 0 to 6, and their exit criteria |
 | [docs/decisions.md](docs/decisions.md) | 🧭 Architecture decision records |
+| [docs/studio-api.md](docs/studio-api.md) | 🧰 The perception studio's API contract: endpoints, models and errors |
 | [experiments/experiment-log.md](experiments/experiment-log.md) | 🧪 Experiments, their setup and the evidence they produced |
 | [config/criteria.example.yaml](config/criteria.example.yaml) | ⚙️ Example solver criteria: hard constraints and optimisation priorities |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 🤝 Branches, commits, PRs and releases |

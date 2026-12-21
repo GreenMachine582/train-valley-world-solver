@@ -385,6 +385,22 @@ def test_label_put_keeps_a_labeller_the_client_changed(client: TestClient) -> No
     )
 
 
+def test_label_put_keeps_a_name_set_on_an_earlier_save(client: TestClient) -> None:
+    rel = f"{LABELS}/{FRAME}.json"
+    for _ in range(2):  # the second save resends the unchanged name of a human-reviewed file
+        read = client.get("/api/labels/file", params={"path": rel}).json()
+        doc = {**read["document"], "labeller": "Chad"}
+        r = client.put(
+            "/api/labels/file",
+            json={"path": rel, "document": doc, "expected_hash": read["file_hash"]},
+        )
+        assert r.status_code == 200
+    assert (
+        client.get("/api/labels/file", params={"path": rel}).json()["document"]["labeller"]
+        == "Chad"
+    )
+
+
 def test_label_put_conflicts_and_new_files(client: TestClient) -> None:
     rel = f"{LABELS}/{FRAME}.json"
     read = client.get("/api/labels/file", params={"path": rel}).json()

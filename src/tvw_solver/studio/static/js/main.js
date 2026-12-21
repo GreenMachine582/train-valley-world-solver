@@ -3,11 +3,12 @@
 import { api, MOCK } from "./api.js";
 import { h } from "./dom.js";
 import { mountLabelView } from "./label-view.js";
+import { mountBoardView } from "./board/board-view.js";
 
 /** @type {Record<string, {title: string, note?: string, mount?: (root: HTMLElement) => Promise<void>}>} */
 const VIEWS = {
   label: { title: "Label", mount: mountLabelView },
-  board: { title: "Board", note: "The board-space map and cell cross-referencing arrive with task studio-board-view." },
+  board: { title: "Board", mount: mountBoardView },
   pipeline: { title: "Pipeline", note: "The stage-by-stage pipeline inspector arrives with task studio-pipeline-inspector." },
   eval: { title: "Eval", note: "The evaluation view arrives with task studio-eval-view." },
 };
@@ -16,7 +17,7 @@ const view = /** @type {HTMLElement} */ (document.getElementById("view"));
 const nav = /** @type {HTMLElement} */ (document.getElementById("nav"));
 
 function route() {
-  const name = location.hash.replace(/^#\/?/, "") || "label";
+  const name = location.hash.replace(/^#\/?/, "").split("?")[0] || "label"; // "#/label?profile=..." carries params
   const current = name in VIEWS ? name : "label";
   const suffix = MOCK ? "?mock=1" : "";
   nav.replaceChildren(

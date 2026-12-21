@@ -54,12 +54,21 @@ def test_index_loads_the_module_entry_point(client: TestClient) -> None:
 
 
 def test_js_relative_imports_resolve() -> None:
-    pattern = re.compile(r'from\s+"(\./[^"]+)"')
-    modules = sorted(JS_DIR.glob("*.js"))
+    pattern = re.compile(r'from\s+"(\.{1,2}/[^"]+)"')
+    modules = sorted(JS_DIR.rglob("*.js"))  # includes the view folders such as js/board/
     assert modules
     for m in modules:
         for spec in pattern.findall(m.read_text(encoding="utf-8")):
-            assert (JS_DIR / spec).is_file(), f"{m.name} imports missing {spec}"
+            assert (m.parent / spec).resolve().is_file(), f"{m.name} imports missing {spec}"
+
+
+def test_board_view_is_wired_in() -> None:
+    main = (JS_DIR / "main.js").read_text(encoding="utf-8")
+    assert 'from "./board/board-view.js"' in main
+    assert "mount: mountBoardView" in main
+    assert (STATIC_DIR / "css" / "board.css").is_file()
+    view = (JS_DIR / "board" / "board-view.js").read_text(encoding="utf-8")
+    assert "../../css/board.css" in view
 
 
 @pytest.mark.parametrize("name", sorted(FIXTURES))

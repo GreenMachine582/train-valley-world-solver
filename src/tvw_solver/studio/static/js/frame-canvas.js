@@ -35,6 +35,7 @@ export class FrameCanvas {
     this.#panning = false;
     this.#space = false;
     /** @type {import("./cells-model.js").Cell|null} */ this.hovered = null;
+    /** @type {import("./cells-model.js").Cell|null} the cell a link points at: outlined, and centred by focusCell */ this.focus = null;
     this.#queued = false;
     this.#last = null;
     this.#bind();
@@ -47,6 +48,7 @@ export class FrameCanvas {
     this.image = image;
     this.cells = cells;
     this.hovered = null;
+    this.focus = null;
     this.userMoved = false; // until the user pans or zooms, a resize refits the frame
     this.resize(true);
   }
@@ -108,12 +110,13 @@ export class FrameCanvas {
       if (on) this.#drawMarks(ctx, c, label, px);
     }
     ctx.globalAlpha = 1;
-    if (this.hovered) {
+    for (const [c, colour, w] of /** @type {const} */ ([[this.focus, "#ffe14d", 4], [this.hovered, "#fff", 2.5]])) {
+      if (!c) continue;
       ctx.beginPath();
-      this.hovered.polygon.forEach(([qx, qy], i) => (i ? ctx.lineTo(qx, qy) : ctx.moveTo(qx, qy)));
+      c.polygon.forEach(([qx, qy], i) => (i ? ctx.lineTo(qx, qy) : ctx.moveTo(qx, qy)));
       ctx.closePath();
-      ctx.strokeStyle = "#fff";
-      ctx.lineWidth = 2.5 * px;
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = w * px;
       ctx.stroke();
     }
   }
@@ -240,6 +243,22 @@ export class FrameCanvas {
     window.addEventListener("keyup", (e) => {
       if (e.code === "Space") this.#space = false;
     });
+  }
+
+  /** Outline the cell (u, v) and centre it at a readable zoom, if the frame has it. @param {number} u @param {number} v */
+  focusCell(u, v) {
+    const c = this.cells.find((q) => q.u === u && q.v === v) ?? null;
+    this.focus = c;
+    if (c) {
+      const r = this.canvas.getBoundingClientRect();
+      const cx = (c.bbox[0] + c.bbox[2]) / 2;
+      const cy = (c.bbox[1] + c.bbox[3]) / 2;
+      this.view.scale = Math.max(this.view.scale, Math.min(r.width, r.height) / 6 / Math.max(c.bbox[2] - c.bbox[0], c.bbox[3] - c.bbox[1]));
+      this.view.x = r.width / 2 - cx * this.view.scale;
+      this.view.y = r.height / 2 - cy * this.view.scale;
+      this.userMoved = true;
+    }
+    this.render();
   }
 
   fitToWindow() {

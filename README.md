@@ -139,6 +139,24 @@ overlap the reference or the last frame placed. Frames that failed to register a
 placed (`--no-retry` turns this off). Details: [EXP-004](experiments/experiment-log.md#-exp-004--board-calibration-across-camera-moves)
 and [architecture.md](docs/architecture.md#board-calibration-implemented).
 
+### 🟩 Classifying board cells
+
+`tvw-detect cells` sorts every board cell of a frame into a small set of classes named by how they look
+(`plain-ground`, `padlock-tile`, `red-tile`, `dark-terrain`, `object`), or `unknown` when it is unsure. What
+these mean in the game is not verified. It places the frame in a calibration profile (`--calibration`), or
+calibrates the frame alone, then writes `<stem>.cells.json` (each cell's class, confidence and provenance) and
+`<stem>.cells-overlay.png`:
+
+```powershell
+.venv\Scripts\tvw-detect cells experiments\evidence\exp-007\zoom-ladder-009.png --calibration experiments\evidence\exp-007\calibration-session.json
+```
+
+It exits 0 when the cells were classified and 2 when the frame did not calibrate. `tvw-detect cells-fit` fits
+the model on label files, and `tvw-detect cells-eval` measures it on them (run both from the repository root). The
+EXP-007 labels were made by an agent and still need review. Details:
+[EXP-007](experiments/experiment-log.md#-exp-007--cell-classification-on-the-calibrated-grid) and
+[architecture.md](docs/architecture.md#cell-classification-implemented).
+
 ## 📚 Docs
 
 | Doc | Covers |

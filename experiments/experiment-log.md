@@ -991,3 +991,156 @@ once at about 44%, cause unknown); adjacent zoom
   4. Locked ground: the padlock tiling defeats the line contrast and the line-family estimate. Mask it, or
      accept that calibration frames should avoid it.
   5. Try registration both ways (a → b and b → a) before refusing: the ratio test and RANSAC are not symmetric.
+
+---
+
+## 🟩 EXP-007 — Cell classification on the calibrated grid
+
+- **Status:** First detector done, with clear limits. **On held-out frames `plain-ground` and `padlock-tile` are
+  reliable, `object` is found in 42% of object cells and never mislabelled as another class when claimed, and
+  `dark-terrain` is poor.** 4.2% of held-out cells of a known class get a wrong class, 6.3% come out unknown. The
+  labels were made by an agent and **need the user's review**. Three of the four test frames see the same board
+  area as the train frames, at another zoom or position.
+- **Date:** 2026-12-20. Offline only: no input was sent to the game and nothing was captured.
+- **Game version:** Steam build 16681853 (sidecars). In-game version unknown.
+- **Level / scenario:** the night-time level of EXP-003 to EXP-006 ("HOLLYWOOD", "San Fernando", "Riverside";
+  inference). Frames from the 07:00–07:02 UTC build-mode session (EXP-006), all with the grid lines.
+- **Environment:** 1440 x 1080 client area, Windows 11 Pro 10.0.26300, 100% scaling (sidecars). Python 3.12,
+  numpy and OpenCV (opencv-python-headless) as in EXP-006, solver 0.1.0. No new dependency.
+- **Question / hypothesis:** Given the calibrated lattice, can a classical detector say what each board cell shows,
+  with a confidence, and say "unknown" rather than guess? Which visually distinct things are on the board, which
+  of them separate cleanly, and how well does it hold on frames it was not tuned on, by zoom?
+- **Setup:**
+  - Eight frames: `zoom-ladder-005`, `-013`, `-020`, `pan-001` and `pan-mid-002` from
+    [evidence/exp-006](evidence/exp-006/index.md) (already committed), and `zoom-ladder-009`, `pan-mid-003`,
+    `pan-mid-004` and `pan-mid-009`, added to [evidence/exp-007](evidence/exp-007/index.md). `pan-mid-002` is only
+    in the calibration.
+  - Two calibration profiles made with `tvw-detect calibrate` and default configs:
+    `calibration-session.json` (ladder steps 5, 9, 13, 20, `pan-001`, `pan-mid-002..004`; reference
+    `zoom-ladder-005`; every frame placed, offsets equal to EXP-006's up to the change of reference) and
+    `calibration-pan-mid-009.json` (that frame alone: it does not register to the others). Paths in them were made
+    repository-relative.
+  - Split by frame, fixed before any feature was measured. **Train:** `zoom-ladder-005` (pitch 55 px),
+    `zoom-ladder-013` (22.8 px), `pan-mid-004` (31 px), `pan-001` (15.6 px). **Test:** `zoom-ladder-009` (32 px),
+    `pan-mid-003` (31 px), `zoom-ladder-020` (15.6 px), `pan-mid-009` (31 px, a different board area, mostly
+    padlock tiles).
+- **Procedure:**
+  1. Inventory by eye of the eight frames and the other session frames (below).
+  2. Labels: board-labelled crops of each frame (lattice lines every 1, 2 or 5 cells with (u, v) at the cell
+     centres) were read by eye, and labels written as board rectangles and single cells, then expanded to cells.
+     Cells whose polygon is not fully inside the HUD margins were dropped. Each label file was drawn back on its
+     frame and checked. Hill and red cells were labelled from per-cell crops of `zoom-ladder-009` and `-013`; the
+     cells both agreed on are used in all the session frames.
+  3. Detector (`perception/cells.py`, architecture.md): each cell resampled to a 16 x 16 patch (inset 0.12), seven
+     colour and texture features, one diagonal Gaussian per class, tempered posterior, unknown below a confidence or
+     beyond a distance.
+  4. Thresholds chosen by leave-one-frame-out on the **train files only**: temperature 1, 2, 4, 8, minimum
+     confidence 0.5–0.8, maximum distance 18, 24, 36, and the standard-deviation floor (three settings). The choice
+     (temperature 4, confidence 0.6, distance 24, floor (3, 2, 2, 1, 1, 3, 3)) traded recall for fewer confident
+     errors.
+  5. The model fitted on all train files (`tvw-detect cells-fit`) is the packaged `cell_model.json`. The test files
+     were then measured once (`tvw-detect cells-eval`). Nothing was changed after that.
+  6. `tvw-detect cells` on test frames for the overlays.
+- **Observed result:**
+
+  **Inventory.** Visually distinct things on or over the board, by appearance (game meaning only where earlier
+  entries record it):
+
+  | Appearance | Where seen | First class set? |
+  |---|---|---|
+  | Open ground: dark green-grey to violet, smooth, shaded by cloud shadows, the grid lines only | every frame | yes, `plain-ground` |
+  | Blue-violet cells with a padlock icon tiled about once per cell ("locked" is read from the icon, EXP-006; not verified) | `pan-mid-009`, `pan-mid-008`, `pan-mid-004` and `pan-001` bottom right, `zoom-ladder-013`/`-020` bottom right | yes, `padlock-tile` |
+  | Cells tinted red, often under a tree, rocks or a small building (EXP-001: red cells near buildings and hills while building; meaning unknown) | around the factory, the hills below it, single trees (`zoom-ladder-009` (1, 2) and (−3, 13)) | yes, `red-tile` |
+  | Very dark navy cells with jagged edges: hills drawn dark in build mode (EXP-001) and a dark winding ridge inside the padlock area | below the factory, around "HOLLYWOOD", `pan-mid-009` | yes, `dark-terrain` |
+  | 3-D objects standing on cells: industries, the town, trees, oil derricks | every frame | yes, `object` (no subtypes) |
+  | Cells with fine parallel stripes, lighter or darker than the ground, in strips and patches (EXP-001: "flat hatched tiles") | `pan-mid-004` strips, between the hills, `pan-mid-009` top left | deferred: labelled `other` (14 cells) |
+  | Round resource badges with arrows, "0/15"-style counters, town nameplates | over industries and towns | deferred |
+  | Roads, a double grey line along the ridge in `pan-mid-009`, water, clouds at the board edge | `pan-001`, `pan-mid-009`, `pan-mid-011` | deferred |
+  | Track | none: money is 264,000, the start value (EXP-001), and no track is visible | deferred |
+
+  **Label counts** (agent-labelled, needs user review):
+
+  | Class | Train cells | Test cells |
+  |---|---|---|
+  | plain-ground | 931 | 895 |
+  | padlock-tile | 31 | 178 |
+  | red-tile | 21 | 19 |
+  | dark-terrain | 20 | 39 |
+  | object | 153 | 144 |
+  | other (expected unknown) | 9 | 5 |
+  | **total** | 1165 | 1280 |
+
+  Of the 1100 test cells in the session profile, 1041 are board cells that are also labelled in a train frame
+  (different frame and zoom, same ground). Only `pan-mid-009`'s 180 cells are a separate area.
+
+  **Train, leave one frame out** (the setting chosen): accuracy 0.898, wrong 0.044, unknown 0.061; recall
+  plain-ground 1.00, padlock-tile 0.74, red-tile 0.71, dark-terrain 0.55, object 0.41; 4 of 9 `other` cells
+  unknown.
+
+  **Test, measured once.** Accuracy is the share of known-class cells given their own class (unknown counts as
+  wrong); "wrong" is the share given another class. Recall counts unknown as a miss; precision leaves unknowns out.
+
+  | Class | n | Precision | Recall | Unknown |
+  |---|---|---|---|---|
+  | plain-ground | 895 | 0.997 | 0.994 | 0.004 |
+  | padlock-tile | 178 | 0.919 | 0.955 | 0.045 |
+  | red-tile | 19 | 0.750 | 0.632 | 0.368 |
+  | dark-terrain | 39 | 0.200 | 0.231 | 0.410 |
+  | object | 144 | 1.000 | 0.417 | 0.313 |
+  | other | 5 | — | — | 0.200 |
+  | **all** | 1280 | accuracy 0.895 | wrong 0.042 | 0.063 |
+
+  Confusion (rows true, columns predicted): plain-ground → 890 plain, 1 padlock, 4 unknown. padlock-tile → 170
+  padlock, 8 unknown. red-tile → 12 red, 7 unknown. dark-terrain → 9 dark, **14 padlock**, 16 unknown. object →
+  60 object, **35 dark-terrain**, 4 red, 45 unknown. other → 3 plain, 1 dark, 1 unknown.
+
+  **By frame and zoom:**
+
+  | Frame | Pitch | Cells | Accuracy | Wrong | Unknown | Notes |
+  |---|---|---|---|---|---|---|
+  | pan-mid-003 | 31 px | 335 | 0.943 | 0.030 | 0.027 | object recall 0.45 (9 → dark-terrain) |
+  | zoom-ladder-009 | 32 px | 328 | 0.898 | 0.031 | 0.073 | red 0.50, dark 0.36 (9 of 14 unknown), object 0.45 |
+  | zoom-ladder-020 | 15.6 px | 437 | 0.876 | 0.051 | 0.073 | padlock 0.83, object 0.37 (17 → dark-terrain), dark precision 0.19 |
+  | pan-mid-009 | 31 px | 180 | 0.844 | 0.067 | 0.089 | separate area: padlock 0.98; the ridge's 17 dark cells: 12 → padlock, 5 unknown |
+
+  The widest zoom is the weakest of the session frames: at 15.6 px a cell's patch holds about 12 x 12 screen pixels
+  and objects blur into dark terrain.
+
+  **Overlays** ([cells-overlay-crops.png](evidence/exp-007/cells-overlay-crops.png)): around the factory in
+  `zoom-ladder-009`, the factory's dark machinery and shadow on its right are classed `dark-terrain`, the badges
+  over it partly `red-tile` or unknown, and the hill band below is a mix of dark-terrain and unknown. Hatched cells
+  between the hills come out `plain-ground` (seen on the overlay, few of them labelled). In `pan-mid-009` the
+  padlock area is uniformly `padlock-tile`, most of the ridge is unknown, and the red film-reel badge over the
+  industry is classed `red-tile`.
+
+  **What did not work:**
+  - **Dark terrain vs objects vs padlock tiles.** At night the buildings are dark navy, like the hills, and the
+    ridge in the padlock area is dark blue-violet, like a dim padlock tile. Mean colour, spread and gradient do not
+    separate them. That accounts for most confident errors (35 object → dark-terrain, 14 dark → padlock).
+  - **Hatched tiles are not caught as unknown.** 3 of 5 labelled hatched cells in the test files were given `plain-ground`, and in train (leave one
+    frame out) only 4 of 9 came out unknown. The stripes are finer than the patch resolution and their tint is close to
+    the ground's, so the distance gate does not reach them. Rule 5 is only partly met here: the classifier does not
+    know these cells are outside its classes.
+  - **Badges** floating over industries are classified as whatever colour they are.
+  - Red tiles and dark terrain have few labels (19–39 per split), so their numbers move a lot per cell.
+- **Screenshots / artefacts:** [evidence/exp-007](evidence/exp-007/index.md): four frames with sidecars, the two
+  calibration profiles, eight label files (`labels/`), and the overlay crops. The packaged model is
+  `src/tvw_solver/perception/cell_model.json`. Overlays of every frame regenerate with `tvw-detect cells` into the
+  git-ignored `experiments/annotations/`. Scratch scripts (label rendering, prototypes) were not kept; the labels
+  and the numbers are reproducible with `tvw-detect cells-fit` and `cells-eval` on the files named.
+- **Conclusion:** per-cell classification on the calibrated grid works for the two large, uniform classes (open
+  ground, padlock tiles) at every zoom tried, including a separate board area. Objects are found conservatively:
+  when the detector says object it was right every time on the test files, but it says so for under half of them.
+  Dark terrain is not usable yet. The detector says unknown for about 6% of cells, but not for hatched tiles, which
+  it should. The measurement is weaker than it looks: the labels are unreviewed, and most test cells share ground
+  with train cells.
+- **Follow-up:**
+  1. User review of the labels, above all the `dark-terrain` and `red-tile` cells (picked from per-cell crops at
+     22.8 and 32 px and reused at 15.6 px), the `object` rectangles (an object's image covers more cells than its
+     footprint), and the padlock rectangle in `pan-001`.
+  2. More frames from other board areas and another level, daytime if the game has one, so the test does not share
+     ground with the training data. A frame with track, a station and a train, so those classes can be added.
+  3. Features for the hard pairs: an oriented-stripe energy at screen resolution for hatched tiles; the padlock
+     icon by template match; height cues (an object's image extends upward on screen beyond its cell).
+  4. Mask the badges and nameplates (they are UI overlays) before classifying.
+  5. Use the cell classes to mask locked ground and hills in grid detection and registration (EXP-006 follow-up 4).

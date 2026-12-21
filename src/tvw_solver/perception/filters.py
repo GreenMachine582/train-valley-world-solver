@@ -1,5 +1,5 @@
-"""Image filters for grid detection and frame registration. Every OpenCV call in the perception
-package lives here (drawing apart, which is in `overlay.py`).
+"""Image filters for grid detection, frame registration and cell sampling. Every OpenCV call in the
+perception package lives here (drawing apart, which is in `overlay.py`).
 
 Images are numpy arrays: RGB ``uint8`` of shape (h, w, 3) as read, and ``float32`` grey
 levels (0..255) of shape (h, w) for processing.
@@ -199,3 +199,36 @@ def ransac_homography(
     if h is None or inliers is None:
         return None
     return np.asarray(h, dtype=np.float64), inliers.ravel().astype(bool)
+
+
+# --- cell sampling (cell classification) ----------------------------------------------------
+
+
+def sample_at(image: RgbArray, map_x: FloatImage, map_y: FloatImage) -> NDArray[np.float32]:
+    """Bilinear samples of an RGB ``uint8`` image at pixel positions, as float32 RGB in 0..1.
+
+    ``map_x`` and ``map_y`` (same shape) hold the x and y of each output pixel in ``image``;
+    positions outside the image read as black (they are not used: cells are checked to lie
+    inside the frame first).
+    """
+    out = cv2.remap(
+        image,
+        np.asarray(map_x, dtype=np.float32),
+        np.asarray(map_y, dtype=np.float32),
+        cv2.INTER_LINEAR,
+        borderMode=cv2.BORDER_CONSTANT,
+        borderValue=(0, 0, 0),
+    )
+    return np.asarray(out, dtype=np.float32) / 255.0
+
+
+def rgb_to_lab(rgb: NDArray[np.float32]) -> NDArray[np.float32]:
+    """CIE L*a*b* of float32 RGB in 0..1 (sRGB, D65): L in 0..100, a and b about -128..127."""
+    return np.asarray(cv2.cvtColor(np.ascontiguousarray(rgb), cv2.COLOR_RGB2Lab), np.float32)
+
+
+def gradient_magnitude(gray: NDArray[np.float32]) -> NDArray[np.float32]:
+    """3 x 3 Sobel gradient magnitude of a float32 image."""
+    gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
+    return np.asarray(np.hypot(gx, gy), dtype=np.float32)

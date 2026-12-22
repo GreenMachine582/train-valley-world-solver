@@ -23,11 +23,7 @@ export async function mockRequest(method, path, body) {
   const route = `${method} ${path.split("?")[0]}`;
   switch (route) {
     case "GET /api/defaults": {
-      const d = await fixture("defaults.json");
-      // The fixture adds `hill` (docs/cell-classes.md) so the slope selector can be tried; the real
-      // label_classes come from the server.
-      if (!d.label_classes.includes("hill")) d.label_classes.push("hill");
-      return { status: 200, body: d };
+      return { status: 200, body: await fixture("defaults.json") };
     }
     case "GET /api/sessions":
       return { status: 200, body: await fixture("sessions.json") };

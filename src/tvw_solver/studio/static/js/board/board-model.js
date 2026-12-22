@@ -1,7 +1,6 @@
 // The board map as the view uses it: cells by key, conflicts, filters and board (u, v) geometry. No DOM.
 
 import { cellKey } from "../keys.js";
-import { classOfTile } from "../tiles-compat.js";
 
 /** Screen units per board unit: +u is down-right and +v up-right, so a cell is a diamond. */
 export const UNIT = 44;
@@ -23,7 +22,7 @@ export const corners = (/** @type {number} */ u, /** @type {number} */ v) => [pr
 export const SLOPE_DIR = /** @type {Record<string, [number, number]>} */ ({ "u+": [1, 1], "u-": [-1, -1], "v+": [1, -1], "v-": [-1, 1] });
 
 /**
- * @typedef {{u:number, v:number, key:string, cls:string, slope:string|null, validated:boolean, notes:string,
+ * @typedef {{u:number, v:number, key:string, terrain:string, flags:string[], ignore:boolean, slope:string|null, validated:boolean, notes:string,
  *   conflicts:string[], frames:number, cell:any}} MapCell
  */
 
@@ -37,7 +36,9 @@ export function mapCells(document, conflicts) {
     u: c.u,
     v: c.v,
     key: cellKey(c.u, c.v),
-    cls: classOfTile(c, "unknown"),
+    terrain: c.terrain,
+    flags: c.flags,
+    ignore: !!c.ignore,
     slope: c.hill ? c.hill.slope : null,
     validated: !!c.validated,
     notes: c.notes ?? "",
@@ -62,16 +63,18 @@ export function bounds(cells) {
   return [x0, y0, x1, y1];
 }
 
-/** @typedef {{conflictsOnly: boolean, unvalidatedOnly: boolean, cls: string}} Filter */
+/** @typedef {{conflictsOnly: boolean, unvalidatedOnly: boolean, terrain: string, flag: string}} Filter `terrain` is a terrain or "all"; `flag` is locked, blocked, ignore or "all" */
 
 /** @returns {Filter} */
-export const noFilter = () => ({ conflictsOnly: false, unvalidatedOnly: false, cls: "all" });
+export const noFilter = () => ({ conflictsOnly: false, unvalidatedOnly: false, terrain: "all", flag: "all" });
 
 /** @param {Filter} f @param {MapCell} c */
 export function passes(f, c) {
   if (f.conflictsOnly && !c.conflicts.length) return false;
   if (f.unvalidatedOnly && c.validated) return false;
-  return f.cls === "all" || c.cls === f.cls;
+  if (f.terrain !== "all" && c.terrain !== f.terrain) return false;
+  if (f.flag === "ignore") return c.ignore;
+  return f.flag === "all" || c.flags.includes(f.flag);
 }
 
 /**

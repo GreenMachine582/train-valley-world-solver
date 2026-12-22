@@ -1,10 +1,12 @@
 // The frame on a canvas: the image, the calibrated cell polygons, labels, detector marks, pan and zoom,
 // and the pointer interaction (click or brush to paint, middle/right button or Space+drag to pan).
 
-import { colorOf, DISAGREE, LATTICE } from "./colors.js";
+import { colorOf, DISAGREE, LATTICE, terrainColor } from "./colors.js";
 import { cellAt } from "./cells-model.js";
-import { disagrees, passes } from "./filters.js";
+import { passes } from "./filters.js";
 import { overlay } from "./overlay-settings.js";
+import { AXIS_LETTERS, disagreeAxes } from "./tile-compare.js";
+import { drawFlags, fillTerrain, tracePath } from "./tile-draw.js";
 import { Viewport } from "./viewport.js";
 
 /** Slope -> index of the polygon edge it points at (corners are (u,v), (u+1,v), (u+1,v+1), (u,v+1)). */
@@ -98,21 +100,19 @@ export class FrameCanvas {
     const alpha = overlay.opacity;
     const px = 1 / scale; // one CSS pixel in frame units
     for (const c of this.cells) {
-      const label = this.state.cls.get(c.key);
-      const on = passes(this.filter, this.lowBelow, c, label);
-      const bad = disagrees(label, c.det);
+      const tile = this.state.tiles.get(c.key);
+      const axes = disagreeAxes(tile, c.det);
+      const on = passes(this.filter, this.lowBelow, c, tile);
+      const bad = axes.length > 0;
       ctx.globalAlpha = (on ? 1 : 0.18) * alpha;
-      ctx.beginPath();
-      c.polygon.forEach(([qx, qy], i) => (i ? ctx.lineTo(qx, qy) : ctx.moveTo(qx, qy)));
-      ctx.closePath();
-      if (label && fill) {
-        ctx.fillStyle = colorOf(label) + "59";
-        ctx.fill();
-      }
-      ctx.strokeStyle = bad && on ? DISAGREE : label ? colorOf(label) : LATTICE;
-      ctx.lineWidth = (bad && on ? 3 : label ? 1.5 : 1) * px;
+      tracePath(ctx, c.polygon); // each cell is drawn from its own polygon
+      if (tile && fill) fillTerrain(ctx, c.polygon, tile);
+      if (tile) drawFlags(ctx, c.polygon, tile, px);
+      tracePath(ctx, c.polygon);
+      ctx.strokeStyle = bad && on ? DISAGREE : tile ? terrainColor(tile.terrain) : LATTICE;
+      ctx.lineWidth = (bad && on ? 3 : tile ? 1.5 : 1) * px;
       ctx.stroke();
-      if (on) this.#drawMarks(ctx, c, label, px, alpha);
+      if (on) this.#drawMarks(ctx, c, tile, axes, px, alpha);
     }
     ctx.globalAlpha = alpha;
     for (const [c, colour, w] of /** @type {const} */ ([[this.focus, "#ffe14d", 4], [this.hovered, "#fff", 2.5]])) {
@@ -127,12 +127,12 @@ export class FrameCanvas {
   }
 
   /** Detector dot and text, and the hill slope arrow. */
-  #drawMarks(ctx, /** @type {import("./cells-model.js").Cell} */ c, /** @type {string|undefined} */ label, px, /** @type {number} */ alpha) {
+  #drawMarks(ctx, /** @type {import("./cells-model.js").Cell} */ c, /** @type {import("./tile-draw.js").Tile|undefined} */ tile, /** @type {string[]} */ axes, px, /** @type {number} */ alpha) {
     const cx = c.polygon.reduce((s, p) => s + p[0], 0) / 4;
     const cy = c.polygon.reduce((s, p) => s + p[1], 0) / 4;
     const size = this.#size(c);
-    if (label === "hill") {
-      const edge = SLOPE_EDGE[/** @type {keyof typeof SLOPE_EDGE} */ (this.state.slope.get(c.key) ?? "")];
+    if (tile?.terrain === "hill") {
+      const edge = SLOPE_EDGE[/** @type {keyof typeof SLOPE_EDGE} */ (tile.slope ?? "")];
       if (edge) {
         const mx = (c.polygon[edge[0]][0] + c.polygon[edge[1]][0]) / 2;
         const my = (c.polygon[edge[0]][1] + c.polygon[edge[1]][1]) / 2;
@@ -158,6 +158,13 @@ export class FrameCanvas {
       const text = c.det.confidence.toFixed(2);
       ctx.strokeText(text, cx, cy + 16 * px);
       ctx.fillText(text, cx, cy + 16 * px);
+      if (axes.length) {
+        // The axes the label and the detector disagree on, one letter each (T terrain, L locked, B blocked, I ignore).
+        const letters = axes.map((a) => AXIS_LETTERS[/** @type {keyof typeof AXIS_LETTERS} */ (a)]).join(" ");
+        ctx.fillStyle = DISAGREE;
+        ctx.strokeText(letters, cx, cy - 10 * px);
+        ctx.fillText(letters, cx, cy - 10 * px);
+      }
     }
   }
 

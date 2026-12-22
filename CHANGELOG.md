@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0](https://github.com/GreenMachine582/train-valley-world-solver/compare/v0.4.0...v0.5.0) (2026-12-22)
+
+
+### Features
+
+* **perception:** draw each cell with its own linked or unlinked corners ([75e4b94](https://github.com/GreenMachine582/train-valley-world-solver/commit/75e4b94d01ad5cc13b36b3d845d2e94c623f544c))
+* **studio:** label terrain, flags and ignore in the studio ([34a0cfe](https://github.com/GreenMachine582/train-valley-world-solver/commit/34a0cfe4881b872fff55dcdefd14c95d12e86089))
+
 ## [0.4.0](https://github.com/GreenMachine582/train-valley-world-solver/compare/v0.3.0...v0.4.0) (2026-12-22)
 
 

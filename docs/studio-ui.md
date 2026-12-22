@@ -22,6 +22,13 @@ conflict message). Tests check the fixtures against `studio/models.py`. The fixt
   drag is one undo step. A cell with no label is unlabelled: the label format has no `unknown`, so
   `unknown / erase` is one tool.
 - **Pan and zoom:** wheel zooms at the pointer; middle or right drag, or Space and drag, pans; `F` fits.
+- **Overlay:** `O` toggles the overlay (off, then back to the last fill or outline-only mode); holding `R` shows the
+  raw frame while held (Space is already the pan key). The sidebar's Show box has the mode (fill, outline only, off)
+  and an opacity slider. Mode and opacity are kept in the browser (`localStorage` key `tvw-studio-overlay`) and apply
+  to every frame and to the board view. Raw and off hide the detector marks and outlines too.
+
+  ![Overlay on (outline only, 70%) and the raw frame while R is held](images/studio-overlay-toggle.png)
+
 - **Detector:** a dot per cell in the detector's class colour (hollow for `unknown`), more opaque the more
   confident, with the confidence as text once zoomed in (`D` toggles). A labelled cell whose detector label differs
   (a detector `unknown` counts) has a thick red outline.
@@ -55,6 +62,10 @@ arrow towards the rising side; a hill with unknown slope shows `?`. A cell whose
   slope (hills only), notes and the **validated** toggle are applied through `POST /api/board-map/edit` (a preview;
   nothing is written) and saved with **Save** / `Ctrl+S` (`PUT /api/board-map` with the `expected_hash` read with the
   file). On 409 a banner says the file changed on disk, keeps the edits and tells you to reload.
+- **Overlay on crops:** the crops from `GET /api/frames/crop` are the raw frame. The panel draws each frame's label
+  over its crop as a diamond in the class colour: an approximation (the central half of the crop, not the calibrated
+  polygon). The overlay mode, opacity, `O` and held `R` of the label view apply to it too, with the controls in the
+  filter bar.
 - **Keys:** `N` / `P` next / previous conflicting cell, `V` toggles validated on the selected cell, `F` fit, `Esc`
   closes the panel.
 - **Filters and summary:** only conflicts, only unvalidated, one class; other cells fade. The summary bar shows the
@@ -66,7 +77,7 @@ The board view needs the real API: it does not work in mock mode. The screenshot
 (`calibration-session.json`, 8 frames) built with its label files and the detector.
 
 Modules: `api.js` (client), `mock.js`, `label-state.js` (labels, undo, dirty), `frame-canvas.js` (drawing and
-pointer), `viewport.js`, `cells-model.js`, `filters.js`, `colors.js`, `label-view.js` (the page), `main.js` (nav).
+pointer), `viewport.js`, `cells-model.js`, `filters.js`, `colors.js`, `overlay-settings.js` (overlay mode, opacity, raw key), `label-view.js` (the page), `main.js` (nav).
 The board view is in `js/board/` (`board-view.js` the page, `board-canvas.js`, `board-model.js` geometry and filters,
 `cell-panel.js`, `board-api.js`) with `css/board.css`.
 

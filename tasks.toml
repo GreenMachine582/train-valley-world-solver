@@ -291,7 +291,7 @@ id = "cells-2"
 title = "Second cell detector from the reviewed labels and the catalogue"
 type = "feat"
 phase = "p1-perception"
-depends_on = ["cell-class-catalogue", "capture-second-level", "studio-label-pass"]
+depends_on = ["cell-class-catalogue", "capture-second-level", "studio-label-pass", "tile-taxonomy"]
 summary = """
 Apply the label corrections, add the catalogue classes that have examples (track, station, train...),
 add features such as stripe energy only where the new data shows the need, and measure on the second
@@ -479,11 +479,100 @@ summary = """
 Small follow-ups from waves 2 and 3, to do after the owner's first label pass shows which matter: a
 `GET /api/board-maps` list (the board view guesses `board-map-<name>.json`); let the pipeline's cells stage
 use the calibration stage's output, not only a saved profile; mock data for the board, pipeline and eval
-views; and fix what the owner finds when clicking through (painting, saving, the 409 banner, the board
+views (the overlay toggle and raw view moved to studio-overlay-toggle); and fix what the owner finds when clicking through (painting, saving, the 409 banner, the board
 cell panel and keys were not exercised in a real browser by the workers).
 """
 acceptance = [
   "Each item is done or recorded as not needed, and the owner's reported studio bugs are fixed",
+]
+
+[[tasks]]
+id = "studio-overlay-toggle"
+title = "Toggle the studio overlay to see the raw frame"
+type = "feat"
+phase = "p1s-studio"
+depends_on = ["studio-board-view"]
+summary = """
+Owner feedback: the overlay hides the picture. Key `O` toggles the overlay, holding `Space` shows the raw
+frame, plus an opacity slider and a fill / outline-only / off mode, in the label view and the board view's
+crops.
+"""
+acceptance = [
+  "The raw frame can be seen without leaving the view, and opacity and mode persist across frames",
+  "A browser-automation click-through exercises the toggles, with a screenshot in the PR",
+]
+
+[[tasks]]
+id = "terrain-offset-study"
+title = "Measure how terrain shifts the game's grid on screen (EXP-008)"
+type = "docs"
+phase = "p1s-studio"
+depends_on = ["board-calibration"]
+summary = """
+Owner feedback: the overlay is off from the picture where there are hills and cliffs, because each frame's
+cells come from one flat homography while the game draws its grid on 3-D terrain. On the EXP-006/007
+build-mode frames, measure the offset of the game's grid lines from the homography's predicted vertices
+around hills, cliffs and the ridge: its screen direction, how it scales with pitch across zoom, whether it
+comes in steps (levels) or varies smoothly (the owner doesn't know), and whether one board vertex gets the
+same height in every frame. Check whether hill grid lines bias the calibration fit. Recommend a geometry
+model.
+"""
+acceptance = [
+  "EXP-008 answers each question with measurements and overlay evidence, or records it as unresolved",
+  "EXP-008 recommends a per-cell geometry model for per-cell-geometry",
+]
+
+[[tasks]]
+id = "tile-taxonomy"
+title = "Label tiles by terrain and flags instead of appearance"
+type = "feat"
+phase = "p1s-studio"
+depends_on = ["board-map-model"]
+summary = """
+Scope is map tiles; buildings, labels and icons are ignored. Terrain: ground, hill (slope), cliff, water,
+unknown. Flags: locked (greyed or padlocked until bought) and blocked (red tint, not buildable). `ignore`
+for cells hidden by buildings or icons. `tvw-cell-labels` schema 2 holds terrain plus flags; schema 1 still
+loads (plain-ground to ground, padlock-tile to locked, red-tile to blocked, dark-terrain to unknown for
+review, object to ignore). The board map moves to terrain plus flags. Eval keeps working for cells-1 through
+the mapping. docs/cell-classes.md records the owner's reports (user-reported, unverified): water and cliff
+block plain track, locked areas until bought, red means not buildable.
+"""
+acceptance = [
+  "Schema 2 label files and board maps round-trip, and every schema 1 file in the repo loads through the mapping",
+  "`tvw-detect cells-eval` and the studio eval give the same numbers as before on the EXP-007 labels",
+]
+
+[[tasks]]
+id = "per-cell-geometry"
+title = "Give each cell its own screen polygon from terrain height"
+type = "feat"
+phase = "p1s-studio"
+depends_on = ["terrain-offset-study", "tile-taxonomy"]
+summary = """
+Implement the model EXP-008 recommends: the ground homography plus a per-vertex height offset fitted to
+the game's grid lines near each vertex, with heights stored per board vertex in the board map (source
+detector or human) so they hold across frames and zoom. The API serves per-cell polygons from this mesh,
+flat where there is no evidence. Studio: a height tool to raise or lower a cell or vertex by hand where no
+grid lines show, redrawing the polygons live.
+"""
+acceptance = [
+  "On EXP-007 hill frames the polygons' distance to the game's grid lines drops measurably against the flat homography, with numbers recorded",
+  "Heights set by hand in the studio are saved in the board map and reused for every frame of the session",
+]
+
+[[tasks]]
+id = "studio-label-ui-v2"
+title = "Label terrain and flags in the studio"
+type = "feat"
+phase = "p1s-studio"
+depends_on = ["studio-overlay-toggle", "tile-taxonomy"]
+summary = """
+Label view: a terrain palette (keys 1-5) with the slope selector for hills, flag toggles `L` (locked) and
+`B` (blocked), and `I` for ignore. Board view: colour by terrain, hatching for locked and blocked.
+"""
+acceptance = [
+  "Terrain and flags can be painted, saved and reloaded as schema 2 labels",
+  "A browser-automation click-through exercises painting, flags and saving, with a screenshot in the PR",
 ]
 
 [[tasks]]
@@ -492,7 +581,7 @@ title = "Label and validate the EXP-007 frames in the studio"
 type = "docs"
 phase = "p1s-studio"
 owner = "you"
-depends_on = ["studio-label-ui", "studio-board-view"]
+depends_on = ["studio-label-ui", "studio-board-view", "per-cell-geometry", "studio-label-ui-v2"]
 summary = """
 Review every EXP-007 label frame in the studio (dark-terrain, red-tile and object first), mark hills and
 their slope where you can tell, and mark the board map cells validated. This replaces the corrections table

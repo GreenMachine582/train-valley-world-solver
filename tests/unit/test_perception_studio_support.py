@@ -19,10 +19,12 @@ from tvw_solver.perception.cell_labels import (
     SLOPES,
     LabelFile,
     LabelledFeatures,
+    Tile,
     decide_labelled,
     evaluate,
     parse_labels,
     predict_labelled,
+    tile_of_class,
 )
 from tvw_solver.perception.cells import (
     CLASSES,
@@ -39,7 +41,7 @@ from tvw_solver.perception.overlay import render_cell_crop
 
 LABEL_DOC = {
     "kind": "tvw-cell-labels",
-    "schema": 1,
+    "schema": 2,
     "frame_id": "f1",
     "image": "a/f1.png",
     "content_hash": "sha256:abc",
@@ -48,7 +50,11 @@ LABEL_DOC = {
     "labeller": "me",
     "review": "r",
     "date": "2026-01-02",
-    "cells": [{"u": 1, "v": 2, "class": "plain-ground"}, {"u": 3, "v": 4, "class": "other"}],
+    "cells": [
+        {"u": 1, "v": 2, "terrain": "ground", "flags": []},
+        {"u": 3, "v": 4, "terrain": "unknown", "flags": ["locked", "blocked"]},
+        {"u": 5, "v": 6, "terrain": "unknown", "flags": [], "ignore": True},
+    ],
 }
 
 
@@ -60,12 +66,51 @@ def test_label_file_round_trips_through_json() -> None:
     assert lf.to_json().endswith("}\n")
 
 
+def test_schema_1_labels_load_through_the_mapping_and_are_written_as_schema_2() -> None:
+    classes = ["plain-ground", "padlock-tile", "red-tile", "dark-terrain", "object", "other"]
+    doc = {**LABEL_DOC, "schema": 1, "cells": [
+        {"u": i, "v": 0, "class": c} for i, c in enumerate(classes)
+    ]}  # fmt: skip
+    lf = parse_labels(doc, Path("x.json"))
+    assert [(c.terrain, c.flags, c.ignore) for c in lf.cells] == [
+        ("ground", (), False), ("unknown", ("locked",), False), ("unknown", ("blocked",), False),
+        ("unknown", (), False), ("unknown", (), True), ("unknown", (), False),
+    ]  # fmt: skip
+    assert [c.cls for c in lf.cells] == classes  # the cells-1 view is kept for evaluation
+    out = lf.to_dict()
+    assert out["schema"] == 2 and out["cells"][1] == {
+        "u": 1, "v": 0, "terrain": "unknown", "flags": ["locked"],
+    }  # fmt: skip
+    assert out["cells"][4]["ignore"] is True and "ignore" not in out["cells"][0]
+    again = parse_labels(json.loads(lf.to_json()), Path("x.json"))
+    assert [c.tile for c in again.cells] == [c.tile for c in lf.cells]
+    assert [c.cls for c in again.cells] == [*classes[:3], "other", "object", "other"]
+    with pytest.raises(ValueError, match="unknown class"):
+        parse_labels({**doc, "cells": [{"u": 0, "v": 0, "class": "swamp"}]}, Path("x.json"))
+
+
+@pytest.mark.parametrize(
+    "cell, message",
+    [
+        ({"u": 0, "v": 0, "terrain": "swamp", "flags": []}, "unknown terrain"),
+        ({"u": 0, "v": 0, "terrain": "ground", "flags": ["haunted"]}, "unknown flag"),
+        ({"u": 0, "v": 0, "terrain": "ground", "flags": ["locked", "locked"]}, "twice"),
+        ({"u": 0, "v": 0, "terrain": "ground", "flags": [], "ignore": 1}, "ignore must be"),
+        ({"u": 0, "v": 0, "terrain": "ground"}, "terrain and flags"),
+        ({"u": 0, "v": 0, "terrain": "ground", "flags": [], "class": "object"}, "unknown keys"),
+    ],
+)
+def test_schema_2_labels_refuse_bad_cells(cell: dict[str, object], message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        parse_labels({**LABEL_DOC, "cells": [cell]}, Path("x.json"))
+
+
 @pytest.mark.parametrize(
     "mutate",
     [
         lambda d: d.update(kind="nope"),
-        lambda d: d["cells"].append({"u": 1, "v": 2, "class": "red-tile"}),  # twice
-        lambda d: d["cells"].append({"u": 9, "v": 9, "class": "swamp"}),
+        lambda d: d["cells"].append({"u": 1, "v": 2, "terrain": "water", "flags": []}),  # twice
+        lambda d: d["cells"].append({"u": 9, "v": 9, "terrain": "swamp", "flags": []}),
         lambda d: d.pop("frame_id"),
         lambda d: d.update(cells=[{"u": 1}]),
     ],
@@ -117,6 +162,7 @@ def test_decide_labelled_matches_predict_labelled(tmp_path: Path) -> None:
             parse_labels(
                 {
                     **LABEL_DOC,
+                    "schema": 1,
                     "cells": [
                         {"u": u, "v": v, "class": c}
                         for (u, v), c in zip(cells, labels, strict=True)
@@ -169,9 +215,14 @@ def test_board_map_to_json_matches_save(tmp_path: Path) -> None:
 
 
 def test_frame_evidence_agrees() -> None:
-    assert FrameEvidence("f", "red-tile", "red-tile", 0.9).agrees
-    assert not FrameEvidence("f", "red-tile", "object", 0.9).agrees
-    assert FrameEvidence("f", "other", "unknown", 0.5).agrees
+    red, blank = tile_of_class("red-tile"), Tile()
+    assert FrameEvidence("f", red, "red-tile", 0.9).agrees
+    assert not FrameEvidence("f", red, "object", 0.9).agrees
+    assert FrameEvidence("f", blank, "unknown", 0.5).agrees
+    assert FrameEvidence("f", Tile("hill"), "unknown", 0.5).agrees  # no class for a hill
+    assert not FrameEvidence("f", Tile("hill"), "plain-ground", 0.5).agrees
+    assert not FrameEvidence("f", Tile("water"), "red-tile", 0.5).agrees
+    assert not FrameEvidence("f", red, "unknown", 0.5).agrees  # the classifier has a class
     assert not FrameEvidence("f", None, "unknown", 0.5).agrees
 
 
@@ -184,9 +235,9 @@ def _hill_doc(*cells: dict[str, object]) -> dict[str, object]:
 
 def test_labels_accept_hill_with_an_optional_slope() -> None:
     doc = _hill_doc(
-        {"u": 1, "v": 1, "class": "hill", "slope": "u+"},
-        {"u": 2, "v": 1, "class": "hill"},
-        {"u": 3, "v": 1, "class": "plain-ground"},
+        {"u": 1, "v": 1, "terrain": "hill", "slope": "u+", "flags": []},
+        {"u": 2, "v": 1, "terrain": "hill", "flags": ["blocked"]},
+        {"u": 3, "v": 1, "terrain": "ground", "flags": []},
     )
     lf = parse_labels(doc, Path("x.json"))
     assert [c.slope for c in lf.cells] == ["u+", None, None]
@@ -194,7 +245,8 @@ def test_labels_accept_hill_with_an_optional_slope() -> None:
     assert "hill" in LABEL_CLASSES and SLOPES == ("unknown", "u+", "u-", "v+", "v-")
     assert (
         parse_labels(
-            {**doc, "cells": [{"u": 1, "v": 1, "class": "hill", "slope": None}]}, Path("x")
+            {**doc, "cells": [{"u": 1, "v": 1, "terrain": "hill", "slope": None, "flags": []}]},
+            Path("x"),
         )
         .cells[0]
         .slope
@@ -205,9 +257,9 @@ def test_labels_accept_hill_with_an_optional_slope() -> None:
 @pytest.mark.parametrize(
     "cell",
     [
-        {"u": 1, "v": 1, "class": "plain-ground", "slope": "u+"},
-        {"u": 1, "v": 1, "class": "hill", "slope": "up"},
-        {"u": 1, "v": 1, "class": "other", "slope": "unknown"},
+        {"u": 1, "v": 1, "terrain": "ground", "flags": [], "slope": "u+"},
+        {"u": 1, "v": 1, "terrain": "hill", "flags": [], "slope": "up"},
+        {"u": 1, "v": 1, "terrain": "unknown", "flags": [], "slope": "unknown"},
     ],
 )
 def test_labels_refuse_a_bad_slope(cell: dict[str, object]) -> None:
@@ -225,15 +277,15 @@ def _merge(
     slopes: dict[str, dict[tuple[int, int], str]], existing: BoardMap | None = None
 ) -> BoardMap:
     frames = [SourceFrame(f, f"{f}.png", "sha256:1", f"{f}.json", False) for f in ("a", "b")]
-    labels = {f: {(1, 1): "hill"} for f in ("a", "b")}
+    labels = {f: {(1, 1): Tile("hill")} for f in ("a", "b")}
     return merge_board_map("p.json", frames, labels, {}, existing, slopes)
 
 
 def test_merge_carries_a_labelled_slope_into_the_hill_attribute() -> None:
     rec = _merge({"a": {(1, 1): "v-"}, "b": {(1, 1): "v-"}}).get(1, 1)
-    assert rec is not None and rec.cls == "hill"
+    assert rec is not None and rec.terrain == "hill"
     assert rec.hill is not None and rec.hill.slope == "v-" and rec.hill_source == "human"
-    assert rec.class_source == "human"
+    assert rec.terrain_source == "human"
 
 
 def test_merge_slope_disagreement_or_absence_is_unknown() -> None:

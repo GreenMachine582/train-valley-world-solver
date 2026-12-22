@@ -75,11 +75,33 @@ function select(/** @type {string[]} */ options, /** @type {string} */ value, /*
   );
 }
 
+/**
+ * The frame's label over its crop: the cell diamond in the class colour. The crop is the cell's screen box grown by
+ * half a cell on every side (GET /api/frames/crop, default pad), so the cell is the central half of it: this is
+ * an approximate marker, not the calibrated polygon. Mode and opacity come from overlay-settings.js through CSS.
+ * @param {string|null|undefined} label
+ */
+function cropOverlay(label) {
+  if (!label) return h("span");
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "crop-overlay");
+  svg.setAttribute("viewBox", "0 0 100 100");
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.style.setProperty("--cls", colorOf(label));
+  const poly = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+  poly.setAttribute("points", "50,25 75,50 50,75 25,50");
+  svg.append(poly);
+  return /** @type {any} */ (svg);
+}
+
 function frameCard(/** @type {string} */ profile, /** @type {import("./board-model.js").MapCell} */ cell, /** @type {any} */ f, /** @type {string|undefined} */ crop) {
   const agree = f.agrees === null || f.agrees === undefined ? "n/a" : f.agrees ? "agree" : "disagree";
   return h("div", { class: `frame-card ${f.agrees === false ? "disagree" : ""}` }, [
     crop
-      ? h("img", { src: crop, alt: `${f.frame_id} crop`, width: "128", height: "128", loading: "lazy" })
+      ? h("div", { class: "crop-wrap" }, [
+          h("img", { src: crop, alt: `${f.frame_id} crop`, width: "128", height: "128", loading: "lazy" }),
+          cropOverlay(f.label),
+        ])
       : h("div", { class: "no-crop" }, ["not shown in this frame"]),
     h("div", { class: "frame-info" }, [
       h("strong", {}, [f.frame_id]),

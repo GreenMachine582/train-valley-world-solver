@@ -11,7 +11,7 @@ it is for the local machine.
 ## Conventions
 
 - **JSON** bodies, UTF-8. Models serialise **by alias** (`response_model_by_alias=True`, and clients send the
-  alias): the label and board-map documents use the keys `class` and `schema` exactly as the files do.
+  alias): the label and board-map documents use the key `schema` exactly as the files do.
 - **Paths** are strings relative to the studio root (`--root`, default the current folder), `/` separated, for
   example `experiments/evidence/exp-007/pan-001.png`. A path that is absolute, contains a drive, or resolves
   (after `..` and symlinks) outside the root is **rejected with 400 `path-outside-root`**; the server never
@@ -29,7 +29,7 @@ it is for the local machine.
   | 404 | `not-found` | a file, profile, frame id or cell does not exist |
   | 409 | `calibration-failed` | the frame did not calibrate (grid not found or registration refused) |
   | 409 | `conflict` | `expected_hash` does not match the file on disk (it changed since it was read), or a hash was sent for a file that does not exist, or none for one that does |
-  | 422 | `invalid-document` | a file or body is not a valid document of its kind (bad class, duplicate cell, wrong `kind`/`schema`) |
+  | 422 | `invalid-document` | a file or body is not a valid document of its kind (bad terrain or flag, duplicate cell, wrong `kind`/`schema`) |
   | 422 | `invalid-config` | a config has an unknown key or an ill-typed value (as each config's `from_dict` refuses) |
 
   Request bodies that fail pydantic validation also return FastAPI's standard 422 body.
@@ -45,7 +45,7 @@ it is for the local machine.
 | Method and path | Params | Response | Notes |
 |---|---|---|---|
 | `GET /api/health` | none | `Health` | `{status: "ok", version, root}`. Implemented. |
-| `GET /api/defaults` | none | `Defaults` | Every config default (all fields present), the detector `classes`, `label_classes` (adds `hill` and `other`), `map_classes`, `unknown`, and the hill `slopes`. The UI builds hotkeys and config forms from it. |
+| `GET /api/defaults` | none | `Defaults` | Every config default (all fields present), the `terrains` and `flags` of the tile taxonomy ([cell-classes.md](cell-classes.md)), the hill `slopes`, the detector `classes`, `unknown`, and the cells-1 appearance view the v1 label UI still paints with: `label_classes` (the classes plus `hill` and `other`) and `map_classes` (adds `unknown`). The UI builds hotkeys and config forms from it. |
 
 ### Sessions and frames
 
@@ -63,20 +63,22 @@ it is for the local machine.
 |---|---|---|---|
 | `POST /api/detect` | `DetectRequest` | `DetectResponse` | The cells detector on one calibrated frame: every `CellObservation` (label, best class, confidence, distance, polygon, features) plus counts and provenance. `configs.cells` overrides the classifier config. 409 `calibration-failed` if the frame is not calibrated. |
 
-### Labels (`tvw-cell-labels` schema 1)
+### Labels (`tvw-cell-labels` schema 2)
 
 | Method and path | Params or body | Response | Notes |
 |---|---|---|---|
-| `GET /api/labels` | none | `LabelFileList` | Label files under the root. |
-| `GET /api/labels/file` | `path` | `LabelRead` | The document plus `file_hash`. 422 `invalid-document` if it is not a valid label file. |
-| `PUT /api/labels/file` | `LabelWrite` | `WriteResult` | Validates the document as `cell_labels.load_labels` does, then writes it. The server sets `review` to `human-reviewed` and `date` to today, so a file saved from the studio is marked as human-reviewed. 409 `conflict` on a stale `expected_hash`. The saved file loads with `cell_labels` and passes `tvw-detect cells-eval`. |
+| `GET /api/labels` | none | `LabelFileList` | Label files under the root (schema 1 and 2). |
+| `GET /api/labels/file` | `path` | `LabelRead` | The document, always as schema 2 (a schema 1 file is read through the mapping in [cell-classes.md](cell-classes.md)), plus `file_hash` of the bytes on disk. 422 `invalid-document` if it is not a valid label file. |
+| `PUT /api/labels/file` | `LabelWrite` | `WriteResult` | Validates the document as `cell_labels.load_labels` does, then writes it as schema 2. A body with `schema: 1` is refused (422). The server sets `review` to `human-reviewed` and `date` to today, so a file saved from the studio is marked as human-reviewed. 409 `conflict` on a stale `expected_hash`. The saved file loads with `cell_labels` and passes `tvw-detect cells-eval`. |
 
-A label cell may be `hill` (user-reported, [cell-classes.md](cell-classes.md)) and then carries an optional
-`slope`: `unknown`, `u+`, `u-`, `v+` or `v-`, the board direction the hill rises towards. A `slope` on any other
-class is refused (422). `slope` is optional and absent from files that have none, so schema 1 is unchanged and
-old files load; in the API it is `null` when absent. The classifier ignores `hill` as it does `other`: both
-count as right when predicted `unknown`, and have no precision or recall. `label_classes` in `/api/defaults`
-is the detector classes, `hill`, `other`.
+A label cell is `{u, v, terrain, slope, flags, ignore}`: `terrain` is one of `terrains` in `/api/defaults` (`ground`,
+`hill`, `cliff`, `water`, `unknown`), `flags` a list of `flags` (`locked`, `blocked`; no repeats), `ignore` true when
+a building or an icon hides the cell (false when absent from the file). A flagged cell whose terrain is not visible
+keeps terrain `unknown`. `ignore` is a flag beside the terrain, not a terrain value: a hidden cell can keep a terrain
+or flag known from elsewhere, and the board map merges each axis. `slope` (user-reported, unverified) goes only on
+terrain `hill`: `unknown`, `u+`, `u-`, `v+` or `v-`, the board direction the hill rises towards; anywhere else it is
+refused (422). It is `null` when absent. The file omits `slope` and `ignore` when they are null or false. The
+classifier has no class for `hill`, `cliff`, `water` or a blank cell: its `unknown` is right for those.
 
 Saving: the target must be a `.json` path outside hidden folders; an existing file must be a label file; the
 document's `image` and calibration `profile` must stay inside the root, and its `content_hash` must be the
@@ -84,18 +86,22 @@ profile frame's, so the saved file can be loaded back. `labeller` becomes `human
 changed it from the file's current value, or the file is already human-reviewed (its labeller is then a name set on
 an earlier save, so resending it keeps it). The file is written atomically.
 
-### Board map (`tvw-board-map` schema 1)
+### Board map (`tvw-board-map` schema 2)
 
-The models in `models.py` now follow `perception/board_map.py`, which is the source of truth for the file
-format. A map has the keys of the file: `solver_version`, `profile`, `detector` (version, model id, config; null
-if no frame was detected), `frames` (the source frames: image, content hash, label file, whether detected) and
-`cells`. Each cell has a `class` (from `map_classes` in `/api/defaults`: the detector classes, `hill`, `other`,
-`unknown`), `hill` (`{slope}`, present exactly when the class is `hill`; `null` in the API), `source` (`class`
-and, with a hill, `hill`: `detector`, `human` or `both`), `notes`, `validated` and `evidence`: per source frame,
-the frame's `label`, the detector's label (`detector`) and its `confidence`. `slope` is user-reported and
-unverified; `u+`, `u-`, `v+`, `v-` is the board direction the hill rises towards (confirmed by the owner). A
-labelled hill's slope (from the label files) becomes the cell's hill attribute with source `human`; differing
-slopes, or none, give `unknown`.
+The models in `models.py` follow `perception/board_map.py`, which is the source of truth for the file format. A map
+has the keys of the file: `solver_version`, `profile`, `detector` (version, model id, config; null if no frame was
+detected), `frames` (the source frames: image, content hash, label file, whether detected) and `cells`. Each cell
+has `terrain`, `flags` and `ignore` (as in a label cell), `hill` (`{slope}`, present exactly when the terrain is
+`hill`; `null` in the API), `source` (`terrain`, `flags`, `ignore` and, with a hill, `hill`: each `detector`,
+`human` or `both`), `notes`, `validated` and `evidence`: per source frame, the frame's `label` (a tile
+`{terrain, flags, ignore}`, null if unlabelled), the detector's raw cells-1 label (`detector`) and its `confidence`.
+The detector's label is read on the tile axes (plain-ground: ground; padlock-tile: locked; red-tile: blocked;
+dark-terrain: unknown terrain; object: ignore); a label and a detector label agree when the label is that tile, or
+the detector says `unknown` and the classifier has no class for the tile. `slope` is user-reported and unverified;
+`u+`, `u-`, `v+`, `v-` is the board direction the hill rises towards (confirmed by the owner). A labelled hill's slope
+(from the label files) becomes the cell's hill attribute with source `human`; differing slopes, or none, give
+`unknown`. A schema 1 map (one `class` per cell) loads through the same mapping as a schema 1 label file and is
+returned as schema 2; writes are schema 2 only.
 
 Agreement and conflicts are derived, not stored: every response that carries a map also carries `summary`
 (`merge_summary`) and `conflicts` (`conflicting_cells`: per cell the kinds `labels`, `detector`,
@@ -103,11 +109,11 @@ Agreement and conflicts are derived, not stored: every response that carries a m
 
 | Method and path | Params or body | Response | Notes |
 |---|---|---|---|
-| `GET /api/board-map` | `path` | `BoardMapRead` | `document`, `summary`, `conflicts` and `file_hash`. 404 if the file does not exist, 422 if it is not a board map. |
+| `GET /api/board-map` | `path` | `BoardMapRead` | `document`, `summary` (cell, conflict and validated counts; `terrains`, `flags` and `ignored` counts; `classes`, the cells-1 appearance view the v1 UI colours by), `conflicts` and `file_hash`. 404 if the file does not exist, 422 if it is not a board map. |
 | `POST /api/board-map/build` | `BoardMapBuildRequest` | `BoardMapView` | Merges the label files and detector results of a session into a map (`board_map.build_board_map`). Writes nothing. `detect` (default true) runs the classifier, `frame_ids` picks the source frames, `base` keeps the human edits, hill attributes and validated cells of an existing map. |
-| `POST /api/board-map/edit` | `BoardMapEditRequest` | `BoardMapView` | Applies `edits` (`u`, `v` and any of `class`, `slope`, `notes`, `validated`; `BoardMap.edit`) to the posted document and returns it. Writes nothing. 422 for a bad class, or a slope on a cell that is not a hill. |
+| `POST /api/board-map/edit` | `BoardMapEditRequest` | `BoardMapView` | Applies `edits` (`u`, `v` and any of `terrain`, `flags`, `ignore`, `slope`, `notes`, `validated`; `BoardMap.edit`) to the posted document and returns it. Each axis given becomes source `human`; the others keep theirs. Writes nothing. 422 for a bad terrain or flag, or a slope on a cell that is not a hill. |
 | `PUT /api/board-map` | `BoardMapWrite` | `WriteResult` | Validates the document as the loader does and saves it. 409 `conflict` as for labels. |
-| `GET /api/board-map/cell` | `profile`, `u`, `v`, `label_files` (repeatable) | `CellView` | One board cell across every frame of the session that shows it (or has a label for it): each frame's `label`, detector label and `confidence`, `agrees`, the cell's `conflicts`, and a `crop_urls` entry per frame that shows it (a `GET /api/frames/crop` URL). Uses the packaged model and default config. |
+| `GET /api/board-map/cell` | `profile`, `u`, `v`, `label_files` (repeatable) | `CellView` | One board cell across every frame of the session that shows it (or has a label for it): each frame's `label` (a tile), detector label and `confidence`, `agrees`, the cell's `conflicts`, and a `crop_urls` entry per frame that shows it (a `GET /api/frames/crop` URL). Uses the packaged model and default config. |
 
 ### Pipeline inspector
 
@@ -127,7 +133,7 @@ until the server restarts.
 
 | Method and path | Body | Response | Notes |
 |---|---|---|---|
-| `POST /api/eval` | `EvalRequest` | `EvalResult` | What `tvw-detect cells-eval` computes on the same label files, split and model: per-class precision and recall, the unknown rate, the confusion matrix (`confusion[truth][predicted]`, axes `classes` and `predicted_labels`), per-frame scores, and every `Mistake` (file, frame, cell, truth, predicted, confidence). `classes` is the truth axis (every label class), `predicted_labels` the predicted axis (detector classes, then `unknown`). A truth `other` or `hill` predicted `unknown` is not a mistake. The UI lists the mistakes of a matrix entry and opens each in the label view by `label_file`, `u`, `v`. |
+| `POST /api/eval` | `EvalRequest` | `EvalResult` | What `tvw-detect cells-eval` computes on the same label files, split and model: per-class precision and recall, the unknown rate, the confusion matrix (`confusion[truth][predicted]`, axes `classes` and `predicted_labels`), per-frame scores, and every `Mistake` (file, frame, cell, truth, predicted, confidence). `classes` is the truth axis (every label class, the cells-1 view: a schema 1 file keeps its class, a schema 2 cell is read as its appearance class), `predicted_labels` the predicted axis (detector classes, then `unknown`). A truth `other` or `hill` predicted `unknown` is not a mistake. `axes` and `per_frame_axes` add the tile view: one entry per axis (`terrain:ground`, `terrain:hill`, `terrain:cliff`, `terrain:water`, `terrain:unknown`, `flag:locked`, `flag:blocked`, `ignore`) with `support`, `predicted`, `tp`, `precision` and `recall` (null for the axes the detector has no class for). What is scored is in [cell-classes.md](cell-classes.md#how-the-cells-1-detector-is-scored-on-the-tile-axes). The UI lists the mistakes of a matrix entry and opens each in the label view by `label_file`, `u`, `v`. |
 
 ## Not covered
 

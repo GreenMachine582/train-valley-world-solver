@@ -10,6 +10,8 @@ const KEYS = [
   ["Wheel", "Zoom at the pointer"],
   ["Middle or right drag, Space + drag", "Pan"],
   ["F", "Fit the frame to the window"],
+  ["O", "Toggle the overlay (the saved fill or outline-only mode comes back); mode and opacity are in the sidebar and are remembered"],
+  ["Hold R", "Show the raw frame while held (Space is the pan key)"],
   ["D", "Toggle the detector's class and confidence"],
   ["Ctrl+Z / Ctrl+Shift+Z or Ctrl+Y", "Undo / redo"],
   ["Ctrl+S", "Save"],

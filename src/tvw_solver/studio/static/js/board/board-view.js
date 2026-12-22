@@ -9,6 +9,7 @@ import { boardApi } from "./board-api.js";
 import { BoardCanvas } from "./board-canvas.js";
 import { defaultMapPath, labelFilesOf, mapCells, noFilter, stepConflict } from "./board-model.js";
 import { renderCellPanel } from "./cell-panel.js";
+import { bindOverlayKeys, overlayControls } from "../overlay-settings.js";
 
 const CSS = new URL("../../css/board.css", import.meta.url).href;
 
@@ -36,6 +37,8 @@ export async function mountBoardView(root) {
   /** @type {any} */ let detail = null; // GET /api/board-map/cell of the selected cell
   /** @type {string|null} */ let detailError = null;
 
+  bindOverlayKeys();
+  const overlayBox = overlayControls();
   const toolbar = h("div", { class: "toolbar" });
   const filters = h("div", { class: "toolbar filters" });
   const summaryBar = h("div", { class: "summary-bar" });
@@ -99,8 +102,9 @@ export async function mountBoardView(root) {
             if (c === f.cls) o.setAttribute("selected", "");
             return o;
           }))]),
+      overlayBox,
       h("span", { class: "grow" }),
-      h("span", { class: "dim", style: "color:var(--dim)" }, [h("kbd", {}, ["N"]), " / ", h("kbd", {}, ["P"]), " next / previous conflict  ", h("kbd", {}, ["V"]), " validate  ", h("kbd", {}, ["F"]), " fit  ", h("kbd", {}, ["Esc"]), " close"]),
+      h("span", { class: "dim", style: "color:var(--dim)" }, [h("kbd", {}, ["N"]), " / ", h("kbd", {}, ["P"]), " next / previous conflict  ", h("kbd", {}, ["O"]), " overlay  ", h("kbd", {}, ["R"]), " hold: raw  ", h("kbd", {}, ["V"]), " validate  ", h("kbd", {}, ["F"]), " fit  ", h("kbd", {}, ["Esc"]), " close"]),
     );
   }
 

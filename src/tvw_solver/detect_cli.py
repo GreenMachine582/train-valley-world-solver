@@ -32,8 +32,10 @@ classified, 2 the frame did not calibrate (grid not found or registration refuse
 ``cells-fit`` fits a cell model on label files (``--split``, default train) and writes it
 (``--out``, default ``cell_model.json`` in the current folder). ``cells-eval`` measures a model
 on label files (``--split``, default test) and prints per-class precision, recall, the unknown
-rate and the confusion matrix, overall and per frame. Paths inside label files are relative to
-``--root`` (default: the current folder). Exit codes: 0 done, 1 bad input, 64 usage.
+rate and the confusion matrix, overall and per frame (``overall``, ``per_frame``: the cells-1
+class view, as before), then the same cells on the tile axes under ``tiles`` (terrain, flags and
+ignore, one against the rest; see ``cell_labels.AxisEvaluation``). Paths inside label files are
+relative to ``--root`` (default: the current folder). Exit codes: 0 done, 1 bad input, 64 usage.
 
 ``board-map`` builds a board map (perception/board_map.py) of one calibration profile from label
 files of that profile and, unless ``--no-detect``, the cell classifier run on every source frame
@@ -66,6 +68,7 @@ from tvw_solver.perception import (
 from tvw_solver.perception.board_map import BoardMap, build_board_map, merge_summary
 from tvw_solver.perception.cell_labels import (
     evaluate,
+    evaluate_axes,
     fit_from_labels,
     labelled_features,
     load_labels,
@@ -300,6 +303,15 @@ def _run_cells_eval(args: argparse.Namespace) -> int:
         "config": cfg.to_dict(),
         "overall": evaluate((c.cls, p) for _, c, p in rows).to_dict(),
         "per_frame": per_frame,
+        "tiles": {
+            "overall": evaluate_axes((c, p) for _, c, p in rows).to_dict(),
+            "per_frame": {
+                d.label_file.frame_id: evaluate_axes(
+                    (c, p) for lf, c, p in rows if lf.frame_id == d.label_file.frame_id
+                ).to_dict()
+                for d in data
+            },
+        },
     }
     print(json.dumps(report, indent=2))
     return EXIT_FOUND

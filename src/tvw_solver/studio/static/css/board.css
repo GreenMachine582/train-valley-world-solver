@@ -19,9 +19,17 @@
 .frame-cards { display: flex; flex-direction: column; gap: 8px; }
 .frame-card { display: flex; gap: 10px; border: 1px solid var(--line); border-radius: 6px; padding: 6px; background: #1b1e23; }
 .frame-card.disagree { border-color: var(--bad); }
+.crop-wrap { position: relative; width: 128px; height: 128px; flex: none; }
+.crop-wrap img { display: block; }
+.crop-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: var(--overlay-opacity, 1); }
+.crop-overlay polygon { stroke: var(--cls); stroke-width: 2; vector-effect: non-scaling-stroke; fill: color-mix(in srgb, var(--cls) 35%, transparent); }
+html[data-overlay="outline"] .crop-overlay polygon { fill: none; }
+html[data-overlay="off"] .crop-overlay { display: none; }
+.board-view .filters .overlay-controls { display: flex; align-items: center; gap: 10px; }
 .frame-card img { width: 128px; height: 128px; flex: none; image-rendering: pixelated; background: #000; }
 .frame-card .no-crop { width: 128px; height: 128px; flex: none; display: flex; align-items: center; text-align: center; color: var(--dim); background: #000; font-size: 11px; }
 .frame-info { display: flex; flex-direction: column; gap: 2px; font-size: 12px; min-width: 0; }
 .frame-info a { color: var(--accent); margin-top: auto; }
 .frame-info .bad { color: var(--bad); font-weight: 600; }
 .frame-info .dim, .cell-panel .dim { color: var(--dim); }
+.board-view .filters .overlay-controls > div:last-child { display: none; } /* the key hint is already in the bar */

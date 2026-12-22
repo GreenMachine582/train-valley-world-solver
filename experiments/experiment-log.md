@@ -1346,3 +1346,39 @@ once at about 44%, cause unknown); adjacent zoom
   2. Heights where no crossings show: fit the visible tile edges (the hatched faces' top and bottom edges) with
      the same camera, or take them by hand.
   3. A daytime level or another board area with hills, to see more levels and any slopes.
+- **EXP-008 follow-up (2026-12-22, `per-cell-geometry`):** the geometry model is built
+  (`perception/cell_geometry.py`, board map schema 3), on the owner's model rather than recommendation 3: every
+  cell holds its own 4 corners, but a corner is *linked* by default to a shared vertex table, and a person can
+  unlink one to distort a single cell (so a wall can still be drawn; a cliff is a cell stretched between its
+  neighbours). The six top-of-wall/foot-of-wall vertices that disagree between frames are left unknown by the rule
+  "known when every clear reading agrees". Overlay geometry only: no height is read as a level or a build rule.
+  Offline; same frames, no input sent to the game.
+  - **Measure:** for each crossing of a patch fitting at RMS ≤ 1.5 px, the distance to the nearest drawn cell
+    corner. `flat`: the profile homography (before). `own`: the frame's camera (homography refitted on its flat
+    crossings) with its own clear readings, the overlay `GET /api/frames/cells` serves without a map. `held out`:
+    the same camera with the vertex table of the *other seven* session frames only. Off-plane: crossings of patches
+    at |z| > 0.25. Script [exp008_geometry_followup.py](../scripts/exp008_geometry_followup.py), numbers in
+    [geometry-followup.json](evidence/exp-008/geometry-followup.json).
+
+    | Frame | Off-plane crossings | flat: mean / median / p95 (px) | own: mean / median / p95 | held out: mean / median / p95 |
+    |---|---|---|---|---|
+    | `pan-mid-003` | 73 | 10.60 / 10.60 / 10.95 | 0.70 / 0.13 / 1.57 | 0.78 / 0.13 / 1.90 |
+    | `pan-mid-004` | 438 | 10.56 / 10.56 / 11.22 | 1.30 / 0.38 / 13.74 | 6.94 / 9.96 / 11.21 |
+    | `zoom-ladder-009` | 41 | 9.99 / 9.64 / 10.64 | 1.18 / 0.14 / 1.54 | 1.30 / 0.14 / 1.91 |
+    | `zoom-ladder-013` | 190 | 7.06 / 6.86 / 8.08 | 0.62 / 0.24 / 1.76 | 0.96 / 0.25 / 6.81 |
+    | `zoom-ladder-020` | 526 | 5.02 / 5.03 / 6.65 | 0.74 / 0.20 / 2.02 | 1.11 / 0.22 / 5.69 |
+    | `pan-001` | 697 | 1.83 / 1.61 / 3.78 | 0.38 / 0.20 / 1.40 | 2.06 / 0.36 / 5.31 |
+
+    Over all crossings (flat ground included) the mean goes from 0.72–4.46 px to 0.30–0.70 px on these six frames;
+    the two frames with no terrace in view (`zoom-ladder-005`, `pan-mid-002`) do not change.
+  - **Reading it:** on the terraces the overlay goes from about one third of a pitch off (5–11 px) to a median of
+    0.1–0.4 px, as EXP-008 predicted. Held out, the other frames' table is as good where they saw the vertex
+    (`pan-mid-003`, `zoom-ladder-009`). `pan-mid-004`'s terrace (u 13–54) is mostly outside the other frames, so held
+    out it stays flat there (median 9.96 px); the served map fills such vertices from the frame's own reading.
+    `pan-001` gains from the ground refit (its homography moves by up to 2.42 px). Its held-out number is worse
+    than flat on the off-plane crossings (mean 2.06 against 1.83 px); why was not investigated. The tail of
+    `pan-mid-004` (p95 13.7 px) is two patches that fit but do not snap (z −0.34 at RMS 0.98, and +1.88 / −1.05 fitting
+    worse than 1 px), left flat and unknown on purpose.
+  - **Not covered:** the dark rock hills and hatched faces still have no crossings, so their cells are interpolated
+    or flat until a person shapes them in the studio's geometry mode. The cell classifier still samples the flat
+    polygon (unchanged by this work).

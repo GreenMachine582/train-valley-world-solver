@@ -4,8 +4,9 @@ Plain pydantic models, no perception imports. They mirror the existing file form
 ``tvw-cell-labels`` schema 2 (perception/cell_labels.py), the ``tvw-board-calibration`` profile
 (perception/calibration.py), `CellObservation` and the three config dataclasses.
 
-The board map models follow ``tvw-board-map`` schema 2 as ``perception/board_map.py`` writes it
-(that module is the source of truth for the file format).
+The board map models follow ``tvw-board-map`` schema 3 as ``perception/board_map.py`` writes it
+(that module is the source of truth for the file format). Its geometry (vertices, corners,
+nudges) is overlay geometry only, not a game rule (perception/cell_geometry.py).
 
 All paths are strings relative to the studio root; the API rejects any that escape it.
 """
@@ -108,18 +109,56 @@ class Session(_Model):
     failures: list[dict[str, Any]] = Field(default_factory=list)  # CalibrationFailed.to_dict()
 
 
+class CornerPoint(_Model):
+    """One drawn corner of a cell (perception/cell_geometry.py). Overlay geometry only, not a
+    game rule: ``point`` is where the game's grid line crossing is drawn, never a level."""
+
+    point: tuple[float, float, float]  # the 3-D board point (u + du, v + dv, h) projected
+    linked: bool  # true: the shared vertex's value; false: this cell's own point
+    known: bool  # false: an unknown vertex, interpolated or flat
+    nudge: Point = (0.0, 0.0)  # this frame's screen offset, already in ``polygon``
+
+
 class CellPolygon(_Model):
     u: int
     v: int
     polygon: list[Point]  # 4 corners in frame pixels: (u,v), (u+1,v), (u+1,v+1), (u,v+1)
+    geometry_known: bool = False  # every corner is a known (measured or human) point
+    corners: list[CornerPoint] | None = None  # the 4 corners behind ``polygon``
+
+
+class FrameCamera(_Model):
+    """How the frame draws a board point (u, v, h): ``projection`` (3 x 4) maps (u, v, h, 1)
+    to homogeneous pixels. Its columns 0, 1, 3 are ``ground_homography``, the profile's
+    homography refitted on the frame's flat crossings (``refit_points`` of them; 0: not
+    refitted). ``focal_px`` and ``elevation_deg`` are null when no pinhole camera fits (heights
+    are then not drawn)."""
+
+    projection: list[list[float]]
+    ground_homography: list[list[float]]
+    refit_points: int = 0
+    refit_shift_px: float = 0.0
+    focal_px: float | None = None
+    elevation_deg: float | None = None
+    principal_point: Point | None = None
+
+
+GeometryKind = Literal["flat", "frame", "board-map"]
 
 
 class FrameCells(_Model):
-    """GET /api/frames/cells: every board cell the classifier would consider on the frame."""
+    """GET /api/frames/cells: every board cell the classifier would consider on the frame, each
+    drawn with its own 4 corners. ``geometry`` says where the corners came from: ``board-map``
+    (the map's vertex table, unlinked corners and nudges, with this frame's own clear readings
+    where the table has no vertex), ``frame`` (this frame's readings alone) or ``flat`` (the
+    frame image is not available: the profile's homography)."""
 
     profile: RepoPath
     frame_id: str
     cells: list[CellPolygon]
+    geometry: GeometryKind = "flat"
+    board_map: RepoPath | None = None
+    camera: FrameCamera | None = None
 
 
 # -- detection -------------------------------------------------------------------------------
@@ -223,7 +262,7 @@ class WriteResult(_Model):
     file_hash: str
 
 
-# -- board map (tvw-board-map schema 2, perception/board_map.py) ------------------------------
+# -- board map (tvw-board-map schema 3, perception/board_map.py) ------------------------------
 
 ConflictKind = Literal["labels", "detector", "label-detector"]
 
@@ -264,6 +303,50 @@ class CellSources(_Model):
     hill: Source | None = None
 
 
+GeometrySource = Literal["detector", "human"]
+
+
+class GeometryCorner(_Model):
+    """A cell corner of the overlay geometry. Linked: the vertex table's value (``du``, ``dv``,
+    ``h``, ``source`` null). Unlinked: this cell's own point."""
+
+    linked: bool = True
+    du: float | None = None
+    dv: float | None = None
+    h: float | None = None
+    source: GeometrySource | None = None
+
+
+class GeometryVertex(_Model):
+    """A shared vertex of the overlay geometry: board point (u + du, v + dv) at height ``h``
+    (cell lengths, towards the camera). Where the game draws its grid, not a level."""
+
+    u: int
+    v: int
+    du: float = 0.0
+    dv: float = 0.0
+    h: float = 0.0
+    source: GeometrySource = "detector"
+    known: bool = True
+
+
+class GeometryNudge(_Model):
+    """A per-frame screen offset (pixels): vertex (u, v) when ``corner`` is null, else that
+    unlinked corner of cell (u, v)."""
+
+    frame_id: str
+    u: int
+    v: int
+    corner: int | None = None
+    dx: float
+    dy: float
+
+
+class GeometryDetectorRef(_Model):
+    version: str
+    config: dict[str, Any]  # cell_geometry.GeometryConfig
+
+
 class BoardMapCell(_Model):
     u: int
     v: int
@@ -275,6 +358,7 @@ class BoardMapCell(_Model):
     notes: str = ""
     validated: bool = False
     evidence: list[FrameEvidence] = Field(default_factory=list)  # one per frame that shows the cell
+    corners: list[GeometryCorner] | None = None  # null: every corner linked
 
 
 class SourceFrame(_Model):
@@ -294,16 +378,21 @@ class DetectorRef(_Model):
 
 
 class BoardMapDocument(_Model):
-    """A ``tvw-board-map`` schema 2 file, field for field. A cell's ``hill`` is null (the file
-    omits it) unless its terrain is ``hill``. Schema 1 maps are read through the mapping and
-    returned as schema 2; writes are schema 2 only."""
+    """A ``tvw-board-map`` schema 3 file, field for field. A cell's ``hill`` is null (the file
+    omits it) unless its terrain is ``hill``; its ``corners`` null unless a corner is unlinked.
+    Schema 1 and 2 maps are read through the mapping and returned as schema 3 (no geometry);
+    writes are schema 3 only. ``vertices``, ``nudges`` and cell ``corners`` are overlay
+    geometry, not a game rule (perception/cell_geometry.py)."""
 
     kind: Literal["tvw-board-map"] = "tvw-board-map"
-    schema_version: Literal[2] = Field(default=2, alias="schema")
+    schema_version: Literal[3] = Field(default=3, alias="schema")
     solver_version: str
     profile: RepoPath  # the calibration profile the (u, v) are in
     detector: DetectorRef | None = None  # null when no frame was run through the classifier
     frames: list[SourceFrame]
+    geometry_detector: GeometryDetectorRef | None = None  # null when no frame was measured
+    vertices: list[GeometryVertex] = Field(default_factory=list)
+    nudges: list[GeometryNudge] = Field(default_factory=list)
     cells: list[BoardMapCell]
 
 
@@ -374,10 +463,68 @@ class BoardMapWrite(_Model):
     expected_hash: str | None = None
 
 
+GeometryOp = Literal[
+    "move-vertex", "move-corner", "unlink", "relink", "raise", "nudge", "forget-vertex"
+]
+
+
+class GeometryEdit(_Model):
+    """One person's geometry edit (`cell_geometry.GeometryEdit`). Values are absolute, not
+    deltas, except ``dh`` of ``raise``.
+
+    - ``move-vertex`` (u, v; any of du, dv, h): sets the shared vertex, so every cell that
+      touches it with a linked corner moves.
+    - ``move-corner`` (u, v, corner; any of du, dv, h): unlinks that corner of cell (u, v) if
+      linked and sets its own point; no other cell moves.
+    - ``unlink`` / ``relink`` (u, v, corner): unlinks the corner where it is drawn / links it
+      back to the shared vertex.
+    - ``raise`` (cells, dh): moves every corner of the cells by ``dh`` (each shared vertex once).
+    - ``nudge`` (frame_id, u, v, corner or null, dx, dy): sets one frame's screen offset of a
+      vertex (corner null) or of an unlinked corner; (0, 0) removes it.
+    - ``forget-vertex`` (u, v): removes the vertex from the table (unknown again).
+    """
+
+    op: GeometryOp
+    u: int | None = None
+    v: int | None = None
+    corner: int | None = None
+    du: float | None = None
+    dv: float | None = None
+    h: float | None = None
+    cells: list[tuple[int, int]] = Field(default_factory=list)
+    dh: float | None = None
+    frame_id: str | None = None
+    dx: float | None = None
+    dy: float | None = None
+
+
+class GeometryEditRequest(_Model):
+    """POST /api/board-map/geometry: apply geometry edits to a map and return it, with the cells
+    of ``frame_id`` (a frame of the map's profile) drawn from the result. Nothing is written."""
+
+    document: BoardMapDocument
+    edits: list[GeometryEdit]
+    frame_id: str | None = None
+
+
+class GeometryEditResponse(BoardMapView):
+    frame: FrameCells | None = None  # the cells of the requested frame, from the edited map
+
+
 class CellFrame(FrameEvidence):
     """One frame's view of a cell."""
 
     agrees: bool | None = None  # label and detector agree; null if either is missing
+
+
+class CropPolygon(_Model):
+    """The cell as drawn on its crop: ``polygon`` in crop pixels of a ``width`` x ``height``
+    crop (GET /api/frames/crop with the same parameters)."""
+
+    width: int
+    height: int
+    polygon: list[Point]
+    geometry_known: bool = False
 
 
 class CellView(_Model):
@@ -388,6 +535,8 @@ class CellView(_Model):
     frames: list[CellFrame]
     conflicts: list[ConflictKind]
     crop_urls: dict[str, str]  # frame_id -> GET /api/frames/crop URL
+    crop_polygons: dict[str, CropPolygon] = Field(default_factory=dict)  # frame_id -> the cell
+    # on that crop, from the served geometry
 
 
 # -- pipeline inspector ---------------------------------------------------------------------

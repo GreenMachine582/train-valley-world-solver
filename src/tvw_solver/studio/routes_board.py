@@ -22,6 +22,8 @@ from tvw_solver.perception.cells import (
     candidate_cells,
     classify_cells,
 )
+from tvw_solver.perception.overlay import cell_crop_box
+from tvw_solver.studio import geometry
 from tvw_solver.studio.errors import StudioError, document_errors
 from tvw_solver.studio.models import (
     BoardMapBuildRequest,
@@ -33,6 +35,9 @@ from tvw_solver.studio.models import (
     CellConflicts,
     CellFrame,
     CellView,
+    CropPolygon,
+    GeometryEditRequest,
+    GeometryEditResponse,
     LabelTile,
     WriteResult,
 )
@@ -63,6 +68,12 @@ def board_from_document(ws: Workspace, doc: BoardMapDocument) -> BoardMap:
             del cell["hill"]
         if cell["source"]["hill"] is None:
             del cell["source"]["hill"]
+        if cell["corners"] is None:
+            del cell["corners"]
+        else:  # a linked corner's file form is {"linked": true}
+            cell["corners"] = [
+                {k: x for k, x in c.items() if x is not None} for c in cell["corners"]
+            ]
     with document_errors("board map"):
         board = BoardMap.from_dict(data)
     ws.resolve(board.profile)
@@ -129,6 +140,20 @@ def build_router(ws: Workspace) -> APIRouter:
                 )
         return board_view(board)
 
+    @router.post("/geometry", response_model=GeometryEditResponse, response_model_by_alias=True)
+    def edit_geometry(req: GeometryEditRequest) -> GeometryEditResponse:
+        board = board_from_document(ws, req.document)
+        if req.frame_id is not None:
+            ws.frame(board.profile, req.frame_id)  # 404 / 409 before editing
+        with document_errors("geometry edit"):
+            board = board.edit_geometry([geometry.to_edit(e) for e in req.edits])
+        frame = (
+            None
+            if req.frame_id is None
+            else geometry.frame_cells(ws, board.profile, req.frame_id, board)
+        )
+        return GeometryEditResponse(**board_view(board).model_dump(by_alias=True), frame=frame)
+
     @router.put("", response_model=WriteResult)
     def put_map(req: BoardMapWrite) -> WriteResult:
         target = ws.writable_target(req.path)
@@ -156,8 +181,11 @@ def build_router(ws: Workspace) -> APIRouter:
         u: int,
         v: int,
         label_files: Annotated[list[str] | None, Query()] = None,
+        board_map: str | None = None,
     ) -> CellView:
         cal = ws.calibration(profile)
+        board = geometry.read_board_for(ws, board_map, profile)
+        polygons: dict[str, CropPolygon] = {}
         labels: dict[str, Tile] = {}
         for rel in label_files or []:
             lf, _ = load_label_file(ws, rel)
@@ -183,7 +211,19 @@ def build_router(ws: Workspace) -> APIRouter:
                 else:
                     obs = classify_cells(image, fc, model, cfg, cells=[(u, v)]).observations[0]
                     detector, confidence = obs.label, round(obs.confidence, 4)
-                    urls[fid] = crop_url(profile, fid, u, v)
+                    shape = geometry.cell_shape(ws, fc, board, u, v)
+                    try:
+                        box = cell_crop_box(fc, u, v, polygon=shape.polygon)
+                    except ValueError:  # the drawn cell's box leaves the frame: flat crop
+                        urls[fid] = crop_url(profile, fid, u, v)
+                    else:
+                        urls[fid] = crop_url(profile, fid, u, v, board_map, box=True)
+                        polygons[fid] = CropPolygon(
+                            width=box.width,
+                            height=box.height,
+                            polygon=box.to_crop(shape.polygon),
+                            geometry_known=shape.known,
+                        )
             if shown or label is not None:
                 evidence.append(FrameEvidence(fid, label, detector, confidence))
         return CellView(
@@ -201,6 +241,7 @@ def build_router(ws: Workspace) -> APIRouter:
             ],
             conflicts=list(CellRecord(u, v, evidence=tuple(evidence)).conflicts()),
             crop_urls=urls,
+            crop_polygons=polygons,
         )
 
     return router

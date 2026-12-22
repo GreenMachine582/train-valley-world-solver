@@ -39,6 +39,7 @@ export class FrameCanvas {
     /** @type {import("./cells-model.js").Cell|null} the cell a link points at: outlined, and centred by focusCell */ this.focus = null;
     this.#queued = false;
     this.#last = null;
+    /** @type {((ctx: CanvasRenderingContext2D, px: number) => void)|null} extra drawing in frame pixels (geometry-tool.js) */ this.afterDraw = null;
     this.#bind();
     overlay.onChange(() => this.render());
     new ResizeObserver(() => this.resize()).observe(canvas);
@@ -124,6 +125,7 @@ export class FrameCanvas {
       ctx.lineWidth = w * px;
       ctx.stroke();
     }
+    this.afterDraw?.(ctx, px);
   }
 
   /** Detector dot and text, and the hill slope arrow. */

@@ -177,7 +177,7 @@ export async function mountBoardView(root) {
     const c = bc.index.get(key);
     if (!c) return;
     try {
-      const d = await boardApi.cell(session.profile, c.u, c.v, labelFilesOf(session.frames));
+      const d = await boardApi.cell(session.profile, c.u, c.v, labelFilesOf(session.frames), fileHash ? mapPath : null);
       if (selected !== key) return; // moved on while it loaded
       detail = d;
     } catch (e) {

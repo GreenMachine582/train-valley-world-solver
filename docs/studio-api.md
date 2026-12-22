@@ -54,8 +54,24 @@ it is for the local machine.
 | `GET /api/sessions` | none | `list[SessionSummary]` | Calibration profiles found under the root (`kind: tvw-board-calibration`). |
 | `GET /api/sessions/frames` | `profile` | `Session` | The profile's frames (id, PNG path, hash, size, `board_to_screen`, label files that name the frame) and failures. 404 for an unknown profile. |
 | `GET /api/frames/image` | `path` | `image/png` | The frame's PNG, unmodified. |
-| `GET /api/frames/cells` | `profile`, `frame_id` | `FrameCells` | The board cells of the frame, each with its 4-corner polygon, from the frame's calibration. |
-| `GET /api/frames/crop` | `profile`, `frame_id`, `u`, `v`, `pad` (cells, default 0.5), `size` (px, default 128) | `image/png` | A crop of one board cell from one frame, upright on screen. 404 if the frame does not show the cell. |
+| `GET /api/frames/cells` | `profile`, `frame_id`, `board_map` (optional) | `FrameCells` | The board cells the classifier would consider on the frame, each drawn with **its own 4 corners** (see "Overlay geometry" below): `polygon` (frame pixels, in the order (u,v), (u+1,v), (u+1,v+1), (u,v+1)), `geometry_known` (every corner measured or set by a person) and `corners` (per corner the 3-D board point drawn, `linked`, `known` and this frame's `nudge`). `camera` gives the frame's `projection` (3 x 4, board (u, v, h, 1) to pixels) and its `ground_homography`. `geometry` is `board-map` with a map, `frame` without one (the frame's own readings), `flat` if the frame image is not available. 422 for a map of another profile. |
+| `GET /api/frames/crop` | `profile`, `frame_id`, `u`, `v`, `pad` (cells, default 0.5), `size` (px, default 128), `board_map` (optional), `geometry_box` (default false) | `image/png` | A crop of one board cell from one frame, upright on screen. With `board_map` or `geometry_box` the box is centred on the cell as drawn (its polygon's bounding box grown by 1 + 2 `pad`), else on the flat cell. 404 if the frame does not show the cell. |
+
+### Overlay geometry
+
+Overlay geometry only, **not a game rule**: a height is where the game draws its grid lines (EXP-008), never a level,
+passability or whether a build is valid there; those are found out live in the game. Every cell holds its own 4
+corners. Each is a 3-D board point (u + du, v + dv, h), `h` in cell lengths towards the camera, projected through the
+frame's pinhole camera, so one edit applies to every frame of the session. A **linked** corner (the default) takes the
+value of the shared vertex table (the map's `vertices`), so every cell touching that vertex with a linked corner moves
+with it. An **unlinked** corner holds its own point (the cell's `corners`) and distorts only its cell. A vertex the
+table lacks is unknown: drawn from the frame's own clear reading if it has one, else interpolated from known vertices
+where it is enclosed along u or v, else flat. A **nudge** is a per-frame screen offset of one vertex or one unlinked
+corner, set by a person. The perception side is `perception/cell_geometry.py`.
+
+| Method and path | Body | Response | Notes |
+|---|---|---|---|
+| `POST /api/board-map/geometry` | `GeometryEditRequest` | `GeometryEditResponse` | Applies `edits` to the posted map and returns it (a `BoardMapView`), with `frame`: the cells of `frame_id` drawn from the result (null without `frame_id`). Writes nothing: save with `PUT /api/board-map` and the `expected_hash` read with the file (409 on a stale one). Edits, values absolute except `dh`: `move-vertex` (u, v; any of du, dv, h), `move-corner` (u, v, corner; unlinks the corner and sets its point), `unlink` / `relink` (u, v, corner), `raise` (cells, dh: every corner of the cells, each shared vertex once), `nudge` (frame_id, u, v, corner or null, dx, dy; (0, 0) removes it), `forget-vertex` (u, v). Each sets source `human`. 422 for a malformed edit (a corner outside 0..3, a missing value), 404 for an unknown `frame_id`. |
 
 ### Detection
 
@@ -86,11 +102,16 @@ profile frame's, so the saved file can be loaded back. `labeller` becomes `human
 changed it from the file's current value, or the file is already human-reviewed (its labeller is then a name set on
 an earlier save, so resending it keeps it). The file is written atomically.
 
-### Board map (`tvw-board-map` schema 2)
+### Board map (`tvw-board-map` schema 3)
 
 The models in `models.py` follow `perception/board_map.py`, which is the source of truth for the file format. A map
 has the keys of the file: `solver_version`, `profile`, `detector` (version, model id, config; null if no frame was
-detected), `frames` (the source frames: image, content hash, label file, whether detected) and `cells`. Each cell
+detected), `frames` (the source frames: image, content hash, label file, whether detected), the overlay geometry
+(`geometry_detector`, null if no frame was measured; `vertices`, each `{u, v, du, dv, h, source, known}` with
+source `detector` or `human`; `nudges`, each `{frame_id, u, v, corner, dx, dy}`) and `cells`. A cell's `corners` is
+null unless one of its corners is unlinked; then it lists 4, a linked one as `{linked: true}` (nulls in the API) and
+an unlinked one with `du`, `dv`, `h` and `source`. A build with `detect` measures each frame's geometry too and
+replaces the detector vertices; `base` keeps human vertices, every cell's corners and the nudges. Each cell
 has `terrain`, `flags` and `ignore` (as in a label cell), `hill` (`{slope}`, present exactly when the terrain is
 `hill`; `null` in the API), `source` (`terrain`, `flags`, `ignore` and, with a hill, `hill`: each `detector`,
 `human` or `both`), `notes`, `validated` and `evidence`: per source frame, the frame's `label` (a tile
@@ -100,8 +121,9 @@ dark-terrain: unknown terrain; object: ignore); a label and a detector label agr
 the detector says `unknown` and the classifier has no class for the tile. `slope` is user-reported and unverified;
 `u+`, `u-`, `v+`, `v-` is the board direction the hill rises towards (confirmed by the owner). A labelled hill's slope
 (from the label files) becomes the cell's hill attribute with source `human`; differing slopes, or none, give
-`unknown`. A schema 1 map (one `class` per cell) loads through the same mapping as a schema 1 label file and is
-returned as schema 2; writes are schema 2 only.
+`unknown`. A schema 1 map (one `class` per cell) loads through the same mapping as a schema 1 label file; schema 1
+and 2 maps are returned as schema 3 with no geometry; writes are schema 3 only. Schema 3 is a bump rather than an
+optional extension of 2 because the loader refuses unknown keys: a file with geometry is not a valid schema 2 file.
 
 Agreement and conflicts are derived, not stored: every response that carries a map also carries `summary`
 (`merge_summary`) and `conflicts` (`conflicting_cells`: per cell the kinds `labels`, `detector`,
@@ -113,7 +135,7 @@ Agreement and conflicts are derived, not stored: every response that carries a m
 | `POST /api/board-map/build` | `BoardMapBuildRequest` | `BoardMapView` | Merges the label files and detector results of a session into a map (`board_map.build_board_map`). Writes nothing. `detect` (default true) runs the classifier, `frame_ids` picks the source frames, `base` keeps the human edits, hill attributes and validated cells of an existing map. |
 | `POST /api/board-map/edit` | `BoardMapEditRequest` | `BoardMapView` | Applies `edits` (`u`, `v` and any of `terrain`, `flags`, `ignore`, `slope`, `notes`, `validated`; `BoardMap.edit`) to the posted document and returns it. Each axis given becomes source `human`; the others keep theirs. Writes nothing. 422 for a bad terrain or flag, or a slope on a cell that is not a hill. |
 | `PUT /api/board-map` | `BoardMapWrite` | `WriteResult` | Validates the document as the loader does and saves it. 409 `conflict` as for labels. |
-| `GET /api/board-map/cell` | `profile`, `u`, `v`, `label_files` (repeatable) | `CellView` | One board cell across every frame of the session that shows it (or has a label for it): each frame's `label` (a tile), detector label and `confidence`, `agrees`, the cell's `conflicts`, and a `crop_urls` entry per frame that shows it (a `GET /api/frames/crop` URL). Uses the packaged model and default config. |
+| `GET /api/board-map/cell` | `profile`, `u`, `v`, `label_files` (repeatable), `board_map` (optional) | `CellView` | One board cell across every frame of the session that shows it (or has a label for it): each frame's `label` (a tile), detector label and `confidence`, `agrees`, the cell's `conflicts`, a `crop_urls` entry per frame that shows it (a `GET /api/frames/crop` URL, boxed around the cell as drawn), and `crop_polygons`: per frame the cell's drawn polygon in crop pixels with the crop's `width` and `height` (the geometry of `board_map` if given, else each frame's own; see "Overlay geometry"). Uses the packaged model and default config. |
 
 ### Pipeline inspector
 

@@ -8,6 +8,7 @@ import logging
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Query
@@ -35,16 +36,15 @@ from tvw_solver.perception.cells import (
     CLASSES,
     UNKNOWN,
     CellClassifierConfig,
-    candidate_cells,
     classify_cells,
 )
 from tvw_solver.perception.filters import encode_png
 from tvw_solver.perception.models import GridDetectionConfig
 from tvw_solver.perception.overlay import render_cell_crop
+from tvw_solver.studio import geometry
 from tvw_solver.studio.errors import StudioError, document_errors
 from tvw_solver.studio.models import (
     AxisScore,
-    CellPolygon,
     ClassScore,
     ConfigSet,
     Defaults,
@@ -204,16 +204,10 @@ def build_router(ws: Workspace) -> APIRouter:
         return FileResponse(file, media_type="image/png")
 
     @router.get("/frames/cells", response_model=FrameCells)
-    def frame_cells(profile: str, frame_id: str) -> FrameCells:
-        fc = ws.frame(profile, frame_id)
-        return FrameCells(
-            profile=profile,
-            frame_id=frame_id,
-            cells=[
-                CellPolygon(u=u, v=v, polygon=list(fc.board_cell_polygon(u, v)))
-                for u, v in candidate_cells(fc)
-            ],
-        )
+    def frame_cells(profile: str, frame_id: str, board_map: str | None = None) -> FrameCells:
+        ws.frame(profile, frame_id)  # 404 / 409 before the map is read
+        board = geometry.read_board_for(ws, board_map, profile)
+        return geometry.frame_cells(ws, profile, frame_id, board, board_map)
 
     @router.get("/frames/crop")
     def frame_crop(
@@ -223,11 +217,18 @@ def build_router(ws: Workspace) -> APIRouter:
         v: int,
         pad: float = Query(0.5, ge=0.0, le=4.0),
         size: int = Query(128, ge=8, le=1024),
+        board_map: str | None = None,
+        geometry_box: bool = False,
     ) -> Response:
+        """``geometry_box``: the box around the cell as drawn (`cell_geometry`), not flat."""
         fc = ws.frame(profile, frame_id)
         image = ws.frame_image(fc).array
+        polygon = None
+        if geometry_box or board_map is not None:
+            board = geometry.read_board_for(ws, board_map, profile)
+            polygon = geometry.cell_shape(ws, fc, board, u, v).polygon
         try:
-            crop = render_cell_crop(image, fc, u, v, pad, size)
+            crop = render_cell_crop(image, fc, u, v, pad, size, polygon)
         except ValueError as exc:
             raise StudioError("not-found", str(exc)) from exc
         return Response(encode_png(crop), media_type="image/png")
@@ -405,6 +406,13 @@ def _check_label_references(ws: Workspace, lf: LabelFile) -> None:
         )
 
 
-def crop_url(profile: str, frame_id: str, u: int, v: int) -> str:
-    query = urlencode({"profile": profile, "frame_id": frame_id, "u": u, "v": v})
-    return f"/api/frames/crop?{query}"
+def crop_url(
+    profile: str, frame_id: str, u: int, v: int, board_map: str | None = None, box: bool = False
+) -> str:
+    """The crop URL; with ``board_map`` or ``box`` the crop is boxed around the drawn cell."""
+    params: dict[str, Any] = {"profile": profile, "frame_id": frame_id, "u": u, "v": v}
+    if board_map is not None:
+        params["board_map"] = board_map
+    elif box:
+        params["geometry_box"] = "true"
+    return f"/api/frames/crop?{urlencode(params)}"

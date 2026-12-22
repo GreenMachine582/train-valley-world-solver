@@ -34,6 +34,6 @@ export const boardApi = {
   edit: (document, edits) => call("POST", "/api/board-map/edit", { document, edits: edits.map(editToApi) }),
   /** @param {string} path @param {any} document @param {string|null} expected_hash */
   write: (path, document, expected_hash) => call("PUT", "/api/board-map", { path, document, expected_hash }),
-  /** @param {string} profile @param {number} u @param {number} v @param {string[]} label_files */
-  cell: (profile, u, v, label_files) => call("GET", "/api/board-map/cell" + q({ profile, u: String(u), v: String(v), label_files })).then(cellViewToClasses),
+  /** @param {string} profile @param {number} u @param {number} v @param {string[]} label_files @param {string|null} [board_map] a saved map to draw the cell with */
+  cell: (profile, u, v, label_files, board_map) => call("GET", "/api/board-map/cell" + q({ profile, u: String(u), v: String(v), label_files, ...(board_map ? { board_map } : {}) })).then(cellViewToClasses),
 };

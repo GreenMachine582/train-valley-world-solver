@@ -345,7 +345,7 @@ What is verified, and what is not (EXP-007):
 
 #### Board map
 
-`perception/board_map.py` keeps one record per board cell of a session: the file `tvw-board-map`, schema 2, keyed
+`perception/board_map.py` keeps one record per board cell of a session: the file `tvw-board-map`, schema 3, keyed
 by board (u, v) in one calibration profile. It records the profile path, the detector (version, model id, config)
 and the source frames (frame id, image, content hash, label file, whether detected). Each cell has `terrain`,
 `flags` and `ignore` (the tile axes of [cell-classes.md](cell-classes.md)), a `hill` attribute
@@ -363,6 +363,28 @@ evidence from a frame the map does not list.
   then the detector's known labels, the same way. Rebuilding with `existing` keeps validated cells, map edits, hill
   attributes and notes, and replaces the evidence. A label file counts as `human` whoever made it: the EXP-007
   labels were made by an agent and are not reviewed yet.
+
+#### Overlay geometry (per-cell corners)
+
+`perception/cell_geometry.py` says where each board cell is drawn in a frame, so the studio's overlay sits on the
+picture around hills, cliffs and water (EXP-008). **It is overlay geometry only, not a game rule:** a height says
+where the game draws its grid lines, never which level a cell is on, whether it is passable or whether a build is
+valid there. Those are found out live in the game, and nothing downstream may read a height as one.
+
+- Every cell holds its own 4 corners. Each corner is a 3-D board point (u + du, v + dv, h), h in cell lengths
+  towards the camera, projected through the frame's pinhole camera (`terrain.fit_camera` on the frame's ground
+  homography, refitted on its flat crossings only). One edit therefore applies to every frame of the session.
+- A **linked** corner (the default) takes the value of the shared vertex table, keyed by board vertex, so the
+  neighbours' matching corners move together and a terrace cluster moves as one. An **unlinked** corner holds its own
+  point and distorts only its cell. A cliff is a cell like any other, drawn stretched between its neighbours. A
+  per-frame 2-D **nudge** (human only) moves one point in one frame.
+- The detector fills the vertex table: per frame, the crossing patches of `terrain.py`, each patch's height snapped
+  to 0.5 when the fit is clear (RMS at most 1 px, the next-best relabelling at least twice worse); a vertex is known
+  when every frame that reads it clearly agrees. Unknown vertices are interpolated from known ones where enclosed
+  along u or v, else drawn flat, and flagged unknown.
+- The board map (schema 3) stores the vertex table (`vertices`), each cell's unlinked corners (`corners`, only when
+  one is unlinked) and the `nudges`. A rebuild keeps human vertices, every cell's corners and the nudges, and
+  measures the detector vertices again.
 - Conflicts are kept in the evidence, never resolved silently: `CellRecord.conflicts()` reports `labels` (frames'
   labels differ), `detector` (the detector's known labels differ between frames) and `label-detector` (a known
   detector label is not the label's tile). A label and a detector label agree when the label is the tile the

@@ -6,6 +6,7 @@ import { colorOf } from "./colors.js";
 import { h } from "./dom.js";
 import { FILTERS, disagrees } from "./filters.js";
 import { FrameCanvas, isTyping } from "./frame-canvas.js";
+import { GeometryTool } from "./geometry-tool.js";
 import { createHelp } from "./help.js";
 import { LabelState } from "./label-state.js";
 import { bindOverlayKeys, overlayControls } from "./overlay-settings.js";
@@ -60,6 +61,7 @@ export async function mountLabelView(root) {
     },
     state,
   );
+  const geo = new GeometryTool({ canvas, fc, labelOf: (k) => state.cls.get(k) }); // geometry-tool.js
   state.onChange = () => {
     fc.render();
     refreshChrome();
@@ -159,6 +161,7 @@ export async function mountLabelView(root) {
         ]),
       ]),
     );
+    sidebar.append(geo.el); // geometry-tool.js
   }
 
   /** @param {string} s @param {string} key */
@@ -238,7 +241,7 @@ export async function mountLabelView(root) {
     frame = f;
     failure = null;
     try {
-      const [fcells, det] = await Promise.all([api.frameCells(session.profile, f.frame_id), api.detect(session.profile, f.frame_id)]);
+      const [fcells, det] = await Promise.all([api.frameCells(session.profile, f.frame_id, await geo.mapFor(session.profile)), api.detect(session.profile, f.frame_id)]);
       cells = buildCells(fcells.cells, det.observations);
       if (f.label_files.length) {
         const r = await api.readLabels(f.label_files[0]);
@@ -251,6 +254,7 @@ export async function mountLabelView(root) {
       img.src = api.imageUrl(f.path);
       await img.decode();
       fc.setFrame(img, cells);
+      geo.attach(f, fcells);
     } catch (e) {
       failure = `Could not load ${f.frame_id}: ${e instanceof Error ? e.message : e}`;
     }

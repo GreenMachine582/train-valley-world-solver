@@ -45,7 +45,7 @@ it is for the local machine.
 | Method and path | Params | Response | Notes |
 |---|---|---|---|
 | `GET /api/health` | none | `Health` | `{status: "ok", version, root}`. Implemented. |
-| `GET /api/defaults` | none | `Defaults` | Every config default (all fields present), the `terrains` and `flags` of the tile taxonomy ([cell-classes.md](cell-classes.md)), the hill `slopes`, the detector `classes`, `unknown`, and the cells-1 appearance view the v1 label UI still paints with: `label_classes` (the classes plus `hill` and `other`) and `map_classes` (adds `unknown`). The UI builds hotkeys and config forms from it. |
+| `GET /api/defaults` | none | `Defaults` | Every config default (all fields present), the `terrains` and `flags` of the tile taxonomy ([cell-classes.md](cell-classes.md)), the hill `slopes`, the detector `classes`, `unknown`, and the cells-1 appearance view (the studio UI itself now works on the tile axes): `label_classes` (the classes plus `hill` and `other`) and `map_classes` (adds `unknown`). The UI builds hotkeys and config forms from it. |
 
 ### Sessions and frames
 
@@ -131,7 +131,7 @@ Agreement and conflicts are derived, not stored: every response that carries a m
 
 | Method and path | Params or body | Response | Notes |
 |---|---|---|---|
-| `GET /api/board-map` | `path` | `BoardMapRead` | `document`, `summary` (cell, conflict and validated counts; `terrains`, `flags` and `ignored` counts; `classes`, the cells-1 appearance view the v1 UI colours by), `conflicts` and `file_hash`. 404 if the file does not exist, 422 if it is not a board map. |
+| `GET /api/board-map` | `path` | `BoardMapRead` | `document`, `summary` (cell, conflict and validated counts; `terrains`, `flags` and `ignored` counts; `classes`, the cells-1 appearance view, no longer used by the UI), `conflicts` and `file_hash`. 404 if the file does not exist, 422 if it is not a board map. |
 | `POST /api/board-map/build` | `BoardMapBuildRequest` | `BoardMapView` | Merges the label files and detector results of a session into a map (`board_map.build_board_map`). Writes nothing. `detect` (default true) runs the classifier, `frame_ids` picks the source frames, `base` keeps the human edits, hill attributes and validated cells of an existing map. |
 | `POST /api/board-map/edit` | `BoardMapEditRequest` | `BoardMapView` | Applies `edits` (`u`, `v` and any of `terrain`, `flags`, `ignore`, `slope`, `notes`, `validated`; `BoardMap.edit`) to the posted document and returns it. Each axis given becomes source `human`; the others keep theirs. Writes nothing. 422 for a bad terrain or flag, or a slope on a cell that is not a hill. |
 | `PUT /api/board-map` | `BoardMapWrite` | `WriteResult` | Validates the document as the loader does and saves it. 409 `conflict` as for labels. |

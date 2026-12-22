@@ -497,6 +497,8 @@ Owner feedback: the overlay hides the picture. Key `O` toggles the overlay, hold
 frame, plus an opacity slider and a fill / outline-only / off mode, in the label view and the board view's
 crops.
 """
+# Done in #32.
+status = "done"
 acceptance = [
   "The raw frame can be seen without leaving the view, and opacity and mode persist across frames",
   "A browser-automation click-through exercises the toggles, with a screenshot in the PR",
@@ -517,6 +519,8 @@ comes in steps (levels) or varies smoothly (the owner doesn't know), and whether
 same height in every frame. Check whether hill grid lines bias the calibration fit. Recommend a geometry
 model.
 """
+# Done in #35.
+status = "done"
 acceptance = [
   "EXP-008 answers each question with measurements and overlay evidence, or records it as unresolved",
   "EXP-008 recommends a per-cell geometry model for per-cell-geometry",
@@ -537,6 +541,8 @@ review, object to ignore). The board map moves to terrain plus flags. Eval keeps
 the mapping. docs/cell-classes.md records the owner's reports (user-reported, unverified): water and cliff
 block plain track, locked areas until bought, red means not buildable.
 """
+# Done in #33.
+status = "done"
 acceptance = [
   "Schema 2 label files and board maps round-trip, and every schema 1 file in the repo loads through the mapping",
   "`tvw-detect cells-eval` and the studio eval give the same numbers as before on the EXP-007 labels",
@@ -549,15 +555,19 @@ type = "feat"
 phase = "p1s-studio"
 depends_on = ["terrain-offset-study", "tile-taxonomy"]
 summary = """
-Implement the model EXP-008 recommends: the ground homography plus a per-vertex height offset fitted to
-the game's grid lines near each vertex, with heights stored per board vertex in the board map (source
-detector or human) so they hold across frames and zoom. The API serves per-cell polygons from this mesh,
-flat where there is no evidence. Studio: a height tool to raise or lower a cell or vertex by hand where no
-grid lines show, redrawing the polygons live.
+Overlay geometry only, not a game rule: levels and build validity are found live in the game. Owner: hill,
+cliff and water tiles distort their cells in every way and shift whole clusters of normal cells, so every
+cell holds its own 4 corner points, each a 3-D board point (u+du, v+dv, h) projected through the frame's
+camera (EXP-008). Corners are linked to the neighbours' matching corners by default (cells stay connected; a
+terrace cluster moves as one) and can be unlinked to distort one cell; a per-frame 2-D nudge covers the
+rest. Detector: per-frame camera fit, ground homography refit on flat patches, terrace heights from
+terrain.py snapped to 0.5 when clear, unknown elsewhere. The API serves each cell's own polygon. Studio:
+drag a linked corner (moves the shared vertex), Ctrl-drag to unlink, Shift for height, relink, a cluster
+raise/lower tool, Alt-drag nudge; saved in the board map.
 """
 acceptance = [
   "On EXP-007 hill frames the polygons' distance to the game's grid lines drops measurably against the flat homography, with numbers recorded",
-  "Heights set by hand in the studio are saved in the board map and reused for every frame of the session",
+  "Corner edits made in the studio are saved in the board map and reused for every frame of the session",
 ]
 
 [[tasks]]

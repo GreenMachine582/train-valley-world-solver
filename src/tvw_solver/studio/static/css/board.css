@@ -33,3 +33,5 @@ html[data-overlay="off"] .crop-overlay { display: none; }
 .frame-info .bad { color: var(--bad); font-weight: 600; }
 .frame-info .dim, .cell-panel .dim { color: var(--dim); }
 .board-view .filters .overlay-controls > div:last-child { display: none; } /* the key hint is already in the bar */
+.cell-panel .row-checks { display: flex; gap: 12px; flex-wrap: wrap; }
+.crop-overlay.flagged polygon { stroke-dasharray: 5 3; }

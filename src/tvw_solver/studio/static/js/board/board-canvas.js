@@ -1,7 +1,8 @@
-// The board map on a canvas, in board (u, v) space: a diamond per cell coloured by class, hills shaded
-// along their slope with an arrow, conflicts and validated cells marked. Pan and zoom as in the label view.
+// The board map on a canvas, in board (u, v) space: a diamond per cell coloured by terrain, hatched for
+// locked and blocked, crossed for ignore, hills shaded along their slope with an arrow, conflicts and validated cells marked. Pan and zoom as in the label view.
 
-import { colorOf, DISAGREE } from "../colors.js";
+import { DISAGREE, HILL_RAMP, terrainColor } from "../colors.js";
+import { drawFlags } from "../tile-draw.js";
 import { Viewport } from "../viewport.js";
 import { bounds, cellAtPoint, corners, passes, project, SLOPE_DIR, UNIT } from "./board-model.js";
 
@@ -19,7 +20,7 @@ export class BoardCanvas {
     this.view = new Viewport();
     /** @type {import("./board-model.js").MapCell[]} */ this.cells = [];
     /** @type {Map<string, import("./board-model.js").MapCell>} */ this.index = new Map();
-    this.filter = { conflictsOnly: false, unvalidatedOnly: false, cls: "all" };
+    this.filter = { conflictsOnly: false, unvalidatedOnly: false, terrain: "all", flag: "all" };
     /** @type {string|null} */ this.selected = null;
     /** @type {string|null} */ this.hovered = null;
     this.userMoved = false;
@@ -100,6 +101,8 @@ export class BoardCanvas {
       ctx.globalAlpha = on ? 1 : 0.15;
       this.#path(ctx, c);
       this.#fill(ctx, c);
+      drawFlags(ctx, corners(c.u, c.v), c, px);
+      this.#path(ctx, c); // drawFlags leaves its own path current
       ctx.strokeStyle = c.conflicts.length && on ? DISAGREE : "#0009";
       ctx.lineWidth = (c.conflicts.length && on ? 2.5 : 1) * px;
       ctx.stroke();
@@ -122,18 +125,17 @@ export class BoardCanvas {
     ctx.closePath();
   }
 
-  /** Class colour; a hill with a known slope is a ramp from dark (low) to light (high) along the slope. */
+  /** Terrain colour; a hill with a known slope is a ramp from dark (low) to light (high) along the slope. */
   #fill(/** @type {CanvasRenderingContext2D} */ ctx, /** @type {import("./board-model.js").MapCell} */ c) {
-    const base = colorOf(c.cls);
     const dir = c.slope ? SLOPE_DIR[c.slope] : undefined;
-    if (c.cls === "hill" && dir) {
+    if (c.terrain === "hill" && dir) {
       const [cx, cy] = project(c.u + 0.5, c.v + 0.5);
       const k = UNIT / Math.hypot(dir[0], dir[1]);
       const g = ctx.createLinearGradient(cx - dir[0] * k, cy - dir[1] * k, cx + dir[0] * k, cy + dir[1] * k);
-      g.addColorStop(0, "#0b4a55");
-      g.addColorStop(1, "#b2f1f9");
+      g.addColorStop(0, HILL_RAMP[0]);
+      g.addColorStop(1, HILL_RAMP[1]);
       ctx.fillStyle = g;
-    } else ctx.fillStyle = c.cls === "unknown" ? "#ffffff22" : base + "cc";
+    } else ctx.fillStyle = terrainColor(c.terrain) + (c.terrain === "unknown" ? "66" : "cc");
     ctx.fill();
   }
 
@@ -141,10 +143,10 @@ export class BoardCanvas {
   #marks(ctx, /** @type {import("./board-model.js").MapCell} */ c, /** @type {number} */ size, /** @type {number} */ px) {
     const [cx, cy] = project(c.u + 0.5, c.v + 0.5);
     const dir = c.slope ? SLOPE_DIR[c.slope] : undefined;
-    if (c.cls === "hill" && dir && size > 10) {
+    if (c.terrain === "hill" && dir && size > 10) {
       const k = (UNIT * 0.55) / Math.hypot(dir[0], dir[1]);
       arrow(ctx, cx - dir[0] * k * 0.6, cy - dir[1] * k * 0.6, cx + dir[0] * k, cy + dir[1] * k, px);
-    } else if (c.cls === "hill" && size > 14) text(ctx, "?", cx, cy, px, 13);
+    } else if (c.terrain === "hill" && size > 14) text(ctx, "?", cx, cy, px, 13);
     if (c.validated && size > 8) {
       ctx.beginPath();
       ctx.arc(cx + UNIT * 0.55, cy - UNIT * 0.0, Math.max(3 * px, UNIT * 0.14), 0, 2 * Math.PI);

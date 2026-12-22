@@ -2,13 +2,14 @@
 // and validation saved to the board map file. Builds against docs/studio-api.md ("Board map").
 
 import { api, ApiFailure, MOCK } from "../api.js";
-import { colorOf } from "../colors.js";
+import { terrainColor } from "../colors.js";
 import { h } from "../dom.js";
 import { isTyping } from "../frame-canvas.js";
 import { boardApi } from "./board-api.js";
 import { BoardCanvas } from "./board-canvas.js";
 import { defaultMapPath, labelFilesOf, mapCells, noFilter, stepConflict } from "./board-model.js";
 import { renderCellPanel } from "./cell-panel.js";
+import { describeTile } from "../tile-draw.js";
 import { bindOverlayKeys, overlayControls } from "../overlay-settings.js";
 
 const CSS = new URL("../../css/board.css", import.meta.url).href;
@@ -57,7 +58,7 @@ export async function mountBoardView(root) {
       }
       tooltip.style.display = "block";
       tooltip.textContent = [
-        `(u ${c.u}, v ${c.v})  ${c.cls}${c.slope ? ` (rises towards ${c.slope})` : ""}`,
+        `(u ${c.u}, v ${c.v})  ${describeTile({ terrain: c.terrain, flags: c.flags, ignore: c.ignore })}${c.slope ? ` (rises towards ${c.slope})` : ""}`,
         `${c.frames} frame${c.frames === 1 ? "" : "s"}${c.validated ? "  validated" : ""}`,
         c.conflicts.length ? `conflict: ${c.conflicts.join(", ")}` : "",
         c.notes ? `notes: ${c.notes}` : "",
@@ -91,15 +92,22 @@ export async function mountBoardView(root) {
 
   function renderFilters() {
     const f = bc.filter;
-    const classes = defaults ? defaults.map_classes : [];
+    const terrains = defaults ? defaults.terrains : [];
     filters.replaceChildren(
       h("label", { class: "row" }, [h("input", { type: "checkbox", id: "f-conflicts", ...(f.conflictsOnly ? { checked: "" } : {}), onchange: (/** @type {any} */ e) => setFilter({ conflictsOnly: e.target.checked }) }), "only conflicts"]),
       h("label", { class: "row" }, [h("input", { type: "checkbox", id: "f-unvalidated", ...(f.unvalidatedOnly ? { checked: "" } : {}), onchange: (/** @type {any} */ e) => setFilter({ unvalidatedOnly: e.target.checked }) }), "only unvalidated"]),
-      h("label", { class: "row" }, ["class",
-        h("select", { onchange: (/** @type {any} */ e) => setFilter({ cls: e.target.value }) },
-          ["all", ...classes].map((/** @type {string} */ c) => {
+      h("label", { class: "row" }, ["terrain",
+        h("select", { id: "f-terrain", onchange: (/** @type {any} */ e) => setFilter({ terrain: e.target.value }) },
+          ["all", ...terrains].map((/** @type {string} */ c) => {
             const o = h("option", { value: c }, [c]);
-            if (c === f.cls) o.setAttribute("selected", "");
+            if (c === f.terrain) o.setAttribute("selected", "");
+            return o;
+          }))]),
+      h("label", { class: "row" }, ["flag",
+        h("select", { id: "f-flag", onchange: (/** @type {any} */ e) => setFilter({ flag: e.target.value }) },
+          ["all", ...(defaults ? defaults.flags : []), "ignore"].map((/** @type {string} */ c) => {
+            const o = h("option", { value: c }, [c]);
+            if (c === f.flag) o.setAttribute("selected", "");
             return o;
           }))]),
       overlayBox,
@@ -128,7 +136,9 @@ export async function mountBoardView(root) {
       stat("agreeing", s.agreeing_cells),
       h("span", { class: `stat ${s.conflicting_cells ? "bad" : ""}`, title: kinds }, [h("b", {}, [String(s.conflicting_cells)]), ` conflicting${kinds ? ` (${kinds})` : ""}`]),
       h("span", { class: "stat good" }, [h("b", {}, [String(s.validated)]), ` validated of ${s.cells}`]),
-      ...Object.entries(s.classes).map(([c, n]) => h("span", { class: "stat" }, [h("span", { class: "swatch", style: `background:${colorOf(c)}` }), ` ${c} `, h("b", {}, [String(n)])])),
+      ...Object.entries(s.terrains).map(([c, n]) => h("span", { class: "stat" }, [h("span", { class: "swatch", style: `background:${terrainColor(c)}` }), ` ${c} `, h("b", {}, [String(n)])])),
+      ...Object.entries(s.flags).map(([c, n]) => h("span", { class: "stat" }, [h("span", { class: `swatch hatch hatch-${c}` }), ` ${c} `, h("b", {}, [String(n)])])),
+      h("span", { class: "stat" }, [h("span", { class: "swatch cross" }), " ignore ", h("b", {}, [String(s.ignored)])]),
     );
   }
 
@@ -141,7 +151,7 @@ export async function mountBoardView(root) {
     const cell = selected ? bc.index.get(selected) : null;
     if (!cell || !map) return panel.replaceChildren();
     panel.replaceChildren(renderCellPanel({
-      cell, detail, error: detailError, profile: session.profile, mapClasses: defaults.map_classes,
+      cell, detail, error: detailError, profile: session.profile, terrains: defaults.terrains, flags: defaults.flags,
       onEdit: (edit) => applyEdit(cell, edit), onClose: () => selectCell(null),
     }));
   }

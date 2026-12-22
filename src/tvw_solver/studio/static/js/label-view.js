@@ -2,20 +2,21 @@
 
 import { api, ApiFailure, MOCK } from "./api.js";
 import { buildCells } from "./cells-model.js";
-import { colorOf } from "./colors.js";
 import { h } from "./dom.js";
-import { FILTERS, disagrees } from "./filters.js";
+import { FILTERS } from "./filters.js";
 import { FrameCanvas, isTyping } from "./frame-canvas.js";
 import { GeometryTool } from "./geometry-tool.js";
 import { createHelp } from "./help.js";
 import { LabelState } from "./label-state.js";
 import { bindOverlayKeys, overlayControls } from "./overlay-settings.js";
+import { applyTool, FLAG_KEYS, IGNORE_KEY, IGNORE_TOOL, renderPalette, toggleOn, toolForKey } from "./tile-palette.js";
+import { AXIS_LABELS, claimText, disagreeAxes } from "./tile-compare.js";
+import { describeTile } from "./tile-draw.js";
 
 /** Slope keys: the diagonals of the screen, since +u is down-right and +v up-right. */
 const SLOPE_KEYS = { q: "u-", e: "v+", c: "u+", z: "v-", x: "unknown" };
 const ROSE = [["u-", "q"], null, ["v+", "e"], null, ["unknown", "x"], null, ["v-", "z"], null, ["u+", "c"]];
 const ROSE_TITLES = { "u-": "u-  (up-left)", "v+": "v+  (up-right)", "u+": "u+  (down-right)", "v-": "v-  (down-left)", unknown: "unknown" };
-const ERASE = "unknown";
 const LABELLER_KEY = "tvw-studio-labeller";
 
 /** The `#/label?profile=..&frame=..&cell=u,v` link other views use to open a frame and a cell. */
@@ -35,8 +36,8 @@ export async function mountLabelView(root) {
   /** @type {any} */ let frame = null; // the SessionFrame being edited
   /** @type {{path: string, hash: string|null, document: any}|null} */ let file = null;
   /** @type {import("./cells-model.js").Cell[]} */ let cells = [];
-  let tool = ERASE; // a label class, or ERASE
-  let slope = "unknown";
+  /** @type {import("./tile-palette.js").Tool} */ let tool = { kind: "terrain", value: "ground" };
+  const brush = { slope: "unknown", strokeValue: /** @type {boolean|null} */ (null) }; // the hill slope; a flag stroke's add/remove
   /** @type {string|null} */ let failure = null;
   let labeller = localStorage.getItem(LABELLER_KEY) ?? ""; // sent on save; empty keeps the file's
 
@@ -54,14 +55,14 @@ export async function mountLabelView(root) {
     canvas,
     tooltip,
     {
-      beginStroke: () => state.beginStroke(),
+      beginStroke: () => { brush.strokeValue = null; state.beginStroke(); },
       endStroke: () => state.endStroke(),
-      paintCell: (c) => state.paint(c.key, tool === ERASE ? undefined : tool, slope),
+      paintCell: (c) => applyTool(state, c.key, tool, brush),
       hover: describe,
     },
     state,
   );
-  const geo = new GeometryTool({ canvas, fc, labelOf: (k) => state.cls.get(k) }); // geometry-tool.js
+  const geo = new GeometryTool({ canvas, fc, labelOf: (k) => state.tiles.get(k)?.terrain }); // geometry-tool.js
   state.onChange = () => {
     fc.render();
     refreshChrome();
@@ -70,36 +71,21 @@ export async function mountLabelView(root) {
   /** @param {import("./cells-model.js").Cell|null} c */
   function describe(c) {
     if (!c) return "";
-    const label = state.cls.get(c.key);
-    const s = state.slope.get(c.key);
+    const tile = state.tiles.get(c.key);
+    const axes = disagreeAxes(tile, c.det);
     const det = c.det
-      ? `${c.det.label}${c.det.label === "unknown" ? ` (closest ${c.det.best_class})` : ""}  ${c.det.confidence.toFixed(2)}`
+      ? `${c.det.label}${c.det.label === "unknown" ? ` (closest ${c.det.best_class})` : ""}  ${c.det.confidence.toFixed(2)}  (${claimText(c.det.label)})`
       : "none";
-    const flag = disagrees(label, c.det) ? "  <- disagrees" : "";
-    return `(u ${c.u}, v ${c.v})\nlabel: ${label ?? "unlabelled"}${s ? ` (slope ${s})` : ""}\ndetector: ${det}${flag}`;
+    const flag = axes.length ? `
+  <- disagrees on ${axes.map((a) => AXIS_LABELS[a]).join(", ")}` : "";
+    return `(u ${c.u}, v ${c.v})
+label: ${tile ? describeTile(tile) : "unlabelled"}
+detector: ${det}${flag}`;
   }
 
   // -- sidebar ----------------------------------------------------------------------------
 
   function renderSidebar() {
-    const classes = [...defaults.label_classes];
-    const counts = new Map();
-    for (const c of state.cls.values()) counts.set(c, (counts.get(c) ?? 0) + 1);
-    const palette = classes.map((cls, i) =>
-      h("button", { class: tool === cls ? "active" : "", onclick: () => pick(cls) }, [
-        h("span", { class: "swatch", style: `background:${colorOf(cls)}` }),
-        h("kbd", {}, [String(i + 1)]),
-        cls,
-        h("span", { class: "count" }, [String(counts.get(cls) ?? 0)]),
-      ]),
-    );
-    palette.push(
-      h("button", { class: tool === ERASE ? "active" : "", onclick: () => pick(ERASE), title: "Clears the label" }, [
-        h("span", { class: "swatch", style: "background:transparent;border-style:dashed" }),
-        h("kbd", {}, ["0"]),
-        "unknown / erase",
-      ]),
-    );
     const frames = session
       ? session.frames.map((f) =>
           h("li", { class: f === frame ? "current" : "", onclick: () => openFrame(f) }, [
@@ -108,7 +94,7 @@ export async function mountLabelView(root) {
           ]),
         )
       : [];
-    const hillSlope = classes.includes("hill");
+    const hillSlope = defaults.terrains.includes("hill");
     sidebar.replaceChildren(
       h("div", {}, [
         h("h3", {}, ["Session"]),
@@ -123,7 +109,7 @@ export async function mountLabelView(root) {
         ),
       ]),
       h("div", {}, [h("h3", {}, ["Frames"]), h("ul", { class: "frame-list" }, frames)]),
-      h("div", {}, [h("h3", {}, ["Class (brush)"]), h("div", { class: "palette" }, palette)]),
+      renderPalette({ terrains: defaults.terrains, flags: defaults.flags, tool, state, onPick: pick }),
       ...(hillSlope
         ? [
             h("div", {}, [
@@ -166,20 +152,16 @@ export async function mountLabelView(root) {
 
   /** @param {string} s @param {string} key */
   function roseButton(s, key) {
-    return h("button", { class: slope === s ? "active" : "", title: ROSE_TITLES[/** @type {keyof typeof ROSE_TITLES} */ (s)], onclick: () => pickSlope(s) }, [`${s === "unknown" ? "unk" : s} `, h("kbd", {}, [key])]);
+    return h("button", { class: brush.slope === s ? "active" : "", title: ROSE_TITLES[/** @type {keyof typeof ROSE_TITLES} */ (s)], onclick: () => pickSlope(s) }, [`${s === "unknown" ? "unk" : s} `, h("kbd", {}, [key])]);
   }
 
   function setDetector(/** @type {boolean} */ on) { fc.showDetector = on; fc.render(); }
   function setFilter(/** @type {string} */ f) { fc.filter = f; fc.render(); }
-  function pick(/** @type {string} */ cls) { tool = cls; renderSidebar(); }
+  function pick(/** @type {import("./tile-palette.js").Tool} */ t) { tool = t; renderSidebar(); }
   function pickSlope(/** @type {string} */ s) {
-    slope = s;
+    brush.slope = s;
     const c = fc.hovered;
-    if (c && state.cls.get(c.key) === "hill") {
-      state.beginStroke();
-      state.setSlope(c.key, s);
-      state.endStroke();
-    }
+    if (c && state.tiles.get(c.key)?.terrain === "hill") state.inStroke(() => state.setSlope(c.key, s));
     renderSidebar();
   }
 
@@ -268,7 +250,7 @@ export async function mountLabelView(root) {
 
   function newDocument(/** @type {string} */ profile, /** @type {any} */ f) {
     return {
-      kind: "tvw-cell-labels", schema: 1, frame_id: f.frame_id, image: f.path, content_hash: f.content_hash,
+      kind: "tvw-cell-labels", schema: 2, frame_id: f.frame_id, image: f.path, content_hash: f.content_hash,
       calibration: { profile, frame_id: f.frame_id }, split: "train", labeller: labeller || "studio", review: "human-reviewed",
       date: new Date().toISOString().slice(0, 10), cells: [],
     };
@@ -286,9 +268,13 @@ export async function mountLabelView(root) {
     else if (e.key === "?") help.toggle();
     else if (k === "f") fc.fitToWindow();
     else if (k === "d") { setDetector(!fc.showDetector); renderSidebar(); }
-    else if (k === "0") pick(ERASE);
-    else if (/^[1-9]$/.test(k) && defaults.label_classes[Number(k) - 1]) pick(defaults.label_classes[Number(k) - 1]);
-    else if (k in SLOPE_KEYS && defaults.label_classes.includes("hill")) pickSlope(SLOPE_KEYS[/** @type {keyof typeof SLOPE_KEYS} */ (k)]);
+    else if (toolForKey(k, defaults.terrains)) pick(/** @type {any} */ (toolForKey(k, defaults.terrains)));
+    else if (k in FLAG_KEYS || k === IGNORE_KEY) {
+      // L, B and I toggle that flag (or ignore) on the hovered cell, in one undo step.
+      const c = fc.hovered;
+      if (c) toggleOn(state, c.key, k === IGNORE_KEY ? IGNORE_TOOL : { kind: "flag", value: FLAG_KEYS[k] });
+    }
+    else if (k in SLOPE_KEYS && defaults.terrains.includes("hill")) pickSlope(SLOPE_KEYS[/** @type {keyof typeof SLOPE_KEYS} */ (k)]);
   });
   window.addEventListener("beforeunload", (e) => { if (root.isConnected && state.dirty) e.preventDefault(); });
 

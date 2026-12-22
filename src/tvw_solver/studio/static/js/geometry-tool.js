@@ -392,7 +392,7 @@ export class GeometryTool {
       else if (e.key === "[") { stop(e); this.raise(-STEP); }
       else if (k === "l") { stop(e); this.relink(); }
       else if (e.key === "Escape") { this.selection.clear(); this.render(); this.host.fc.render(); }
-      else if (/^[0-9]$/.test(k) || "qeczx".includes(k)) stop(e); // no painting keys in geometry mode
+      else if (/^[0-9]$/.test(k) || "qeczxbi".includes(k)) stop(e); // no painting or flag keys in geometry mode
     }, true);
     window.addEventListener("keyup", (e) => { if (e.code === "Space") this.space = false; });
   }

@@ -1,9 +1,10 @@
 """The board map: one record per board cell of a session, merged from labels and detections.
 
 Scope is map tiles (docs/cell-classes.md). A board map file (JSON, ``kind: tvw-board-map``,
-schema 2) is keyed by board (u, v) in one calibration profile::
+schema 3; its tile part as in schema 2, its geometry below) is keyed by board (u, v) in one
+calibration profile::
 
-    {"kind": "tvw-board-map", "schema": 2, "solver_version": "0.1.0",
+    {"kind": "tvw-board-map", "schema": 3, "solver_version": "0.1.0",
      "profile": "experiments/evidence/exp-007/calibration-session.json",
      "detector": {"detector_version": "cells-1", "model_id": "sha256:...", "config": {...}},
      "frames": [{"frame_id": "zoom-ladder-009",
@@ -51,8 +52,30 @@ How the tile is chosen (`merge_board_map`):
    that tile; none, or labels that differ, gives the blank tile.
 
 The hill attribute and the notes of the existing map are always kept. Schema 1 maps (one
-``class`` per cell) still load, through ``cell_labels.tile_of_class``; maps are written as
-schema 2. Paths are relative to a root folder (the repository root), as in label files.
+``class`` per cell) still load, through ``cell_labels.tile_of_class``. Paths are relative to a
+root folder (the repository root), as in label files.
+
+**Schema 3** adds the overlay geometry of `cell_geometry` (overlay geometry only, not a game
+rule: a height is where the game draws its grid lines, never a level or passability)::
+
+     "geometry_detector": {"version": "cell-geometry-1", "config": {...}},
+     "vertices": [{"u": 3, "v": 40, "du": 0.0, "dv": 0.0, "h": 0.5,
+                   "source": "detector", "known": true}, ...],
+     "nudges": [{"frame_id": "pan-mid-004", "u": 3, "v": 40, "corner": null,
+                 "dx": 1.5, "dy": -0.5}, ...],
+     "cells": [{"u": 3, "v": 40, ..., "corners": [{"linked": true}, {"linked": true},
+                {"linked": false, "du": 0.0, "dv": 0.0, "h": 0.0, "source": "human"},
+                {"linked": true}]}, ...]
+
+``vertices`` is the shared vertex table, keyed by board vertex; a vertex it lacks is unknown
+(interpolated or flat when drawn). A cell's ``corners`` is present only when one of its corners
+is unlinked: linked corners take the vertex table's value, unlinked ones carry their own.
+``nudges`` are per-frame screen offsets (``corner`` null: the vertex (u, v); else that unlinked
+corner of cell (u, v)). ``geometry_detector`` is null when no frame was measured. On a rebuild
+human vertices, every cell's corners and the nudges are kept, and detector vertices are measured
+again. Schema 3 is a bump, not an extension of 2, because the loader refuses unknown keys: a
+file with geometry is not a valid schema 2 file. Schema 1 and 2 maps load as maps with no
+geometry (every vertex unknown, every corner linked); maps are written as schema 3.
 """
 
 from __future__ import annotations
@@ -66,6 +89,7 @@ from pathlib import Path
 from typing import Any, Literal, cast, get_args
 
 from tvw_solver import __version__
+from tvw_solver.perception import cell_geometry as cg
 from tvw_solver.perception import filters
 from tvw_solver.perception.calibration import BoardCalibration
 from tvw_solver.perception.cell_labels import (
@@ -91,7 +115,8 @@ from tvw_solver.perception.cells import (
 log = logging.getLogger(__name__)
 
 KIND = "tvw-board-map"
-SCHEMA = 2
+SCHEMA = 3
+SCHEMAS = (1, 2, 3)
 MAP_CLASSES: tuple[str, ...] = (*CLASSES, HILL, "other", UNKNOWN)  # the schema 1 classes
 DETECTOR_LABELS: tuple[str, ...] = (*CLASSES, UNKNOWN)
 CONFIDENCE_DIGITS = 4
@@ -162,6 +187,7 @@ class CellRecord:
     notes: str = ""
     validated: bool = False
     evidence: tuple[FrameEvidence, ...] = ()
+    corners: tuple[cg.Corner, cg.Corner, cg.Corner, cg.Corner] | None = None  # None: all linked
 
     @property
     def tile(self) -> Tile:
@@ -221,7 +247,31 @@ class CellRecord:
         d["notes"] = self.notes
         d["validated"] = self.validated
         d["evidence"] = [e.to_dict() for e in self.evidence]
+        if self.corners is not None:
+            d["corners"] = [_corner_dict(c) for c in self.corners]
         return d
+
+
+def _corner_dict(c: cg.Corner) -> dict[str, Any]:
+    if c.linked:
+        return {"linked": True}
+    return {"linked": False, "du": c.du, "dv": c.dv, "h": c.h, "source": c.source}
+
+
+def _vertex_dict(key: cg.Vertex, p: cg.VertexPoint) -> dict[str, Any]:
+    return {
+        "u": key[0],
+        "v": key[1],
+        "du": p.du,
+        "dv": p.dv,
+        "h": p.h,
+        "source": p.source,
+        "known": p.known,
+    }
+
+
+def _nudge_dict(n: cg.Nudge) -> dict[str, Any]:
+    return {"frame_id": n.frame_id, "u": n.u, "v": n.v, "corner": n.corner, "dx": n.dx, "dy": n.dy}
 
 
 def _agrees(e: FrameEvidence) -> bool:
@@ -265,12 +315,26 @@ class DetectorRef:
 
 
 @dataclass(frozen=True)
+class GeometryDetectorRef:
+    """The geometry detector a map's detector vertices came from (`cell_geometry`)."""
+
+    version: str
+    config: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"version": self.version, "config": dict(self.config)}
+
+
+@dataclass(frozen=True)
 class BoardMap:
     profile: str
     frames: tuple[SourceFrame, ...]
     cells: tuple[CellRecord, ...]
     detector: DetectorRef | None = None
     solver_version: str = __version__
+    vertices: Mapping[cg.Vertex, cg.VertexPoint] = field(default_factory=dict)
+    nudges: tuple[cg.Nudge, ...] = ()
+    geometry_detector: GeometryDetectorRef | None = None
 
     @cached_property
     def _index(self) -> dict[Cell, CellRecord]:
@@ -278,6 +342,36 @@ class BoardMap:
 
     def get(self, u: int, v: int) -> CellRecord | None:
         return self._index.get((u, v))
+
+    @property
+    def geometry(self) -> cg.Geometry:
+        """The overlay geometry (`cell_geometry.Geometry`): not a game rule."""
+        return cg.Geometry(
+            vertices=self.vertices,
+            corners={(c.u, c.v): c.corners for c in self.cells if c.corners is not None},
+            nudges=self.nudges,
+        )
+
+    def with_geometry(self, geometry: cg.Geometry) -> BoardMap:
+        """A copy with this overlay geometry. A cell given unlinked corners that the map lacks
+        gets a blank record."""
+        cells = dict(self._index)
+        for key, rec in cells.items():
+            if rec.corners is not None and key not in geometry.corners:
+                cells[key] = replace(rec, corners=None)
+        for key, corners in geometry.corners.items():
+            rec = cells.get(key) or CellRecord(key[0], key[1])
+            cells[key] = replace(rec, corners=None if all(c.linked for c in corners) else corners)
+        return replace(
+            self,
+            cells=tuple(cells[k] for k in sorted(cells)),
+            vertices=dict(sorted(geometry.vertices.items())),
+            nudges=cg.sort_nudges(geometry.nudges),
+        )
+
+    def edit_geometry(self, edits: Sequence[cg.GeometryEdit]) -> BoardMap:
+        """A copy with a person's geometry edits applied (`cell_geometry.apply_edit`)."""
+        return self.with_geometry(cg.apply_edits(self.geometry, edits))
 
     def edit(
         self,
@@ -330,12 +424,17 @@ class BoardMap:
             "profile": self.profile,
             "detector": None if self.detector is None else self.detector.to_dict(),
             "frames": [f.to_dict() for f in self.frames],
+            "geometry_detector": None
+            if self.geometry_detector is None
+            else self.geometry_detector.to_dict(),
+            "vertices": [_vertex_dict(k, p) for k, p in sorted(self.vertices.items())],
+            "nudges": [_nudge_dict(n) for n in self.nudges],
             "cells": [c.to_dict() for c in self.cells],
         }
 
     @classmethod
     def from_dict(cls, d: Any) -> BoardMap:
-        """Build from a parsed document (schema 1 or 2). Raises ``ValueError`` on anything
+        """Build from a parsed document (schema 1, 2 or 3). Raises ``ValueError`` on anything
         malformed."""
         return _parse_map(d)
 
@@ -395,11 +494,18 @@ def _list(d: dict[str, Any], key: str, what: str) -> list[Any]:
     return x
 
 
+_MAP_KEYS = {"kind", "schema", "solver_version", "profile", "detector", "frames", "cells"}
+_GEOMETRY_KEYS = {"geometry_detector", "vertices"}
+
+
 def _parse_map(d: Any) -> BoardMap:
-    if not isinstance(d, dict) or d.get("kind") != KIND or d.get("schema") not in (1, 2):
-        raise ValueError(f"not a {KIND} schema 1 or 2 document")
+    if not isinstance(d, dict) or d.get("kind") != KIND or d.get("schema") not in SCHEMAS:
+        raise ValueError(f"not a {KIND} schema 1, 2 or 3 document")
     schema = d["schema"]
-    _obj(d, "map", {"kind", "schema", "solver_version", "profile", "detector", "frames", "cells"})
+    if schema >= 3:
+        _obj(d, "map", _MAP_KEYS | _GEOMETRY_KEYS, frozenset({"nudges"}))
+    else:
+        _obj(d, "map", _MAP_KEYS)
     detector = None
     if d["detector"] is not None:
         dd = d["detector"]
@@ -422,12 +528,108 @@ def _parse_map(d: Any) -> BoardMap:
     if len(set(keys)) != len(keys):
         dup = next(k for k in keys if keys.count(k) > 1)
         raise ValueError(f"cell {dup} listed twice")
+    vertices: dict[cg.Vertex, cg.VertexPoint] = {}
+    nudges: tuple[cg.Nudge, ...] = ()
+    geometry_detector = None
+    if schema >= 3:
+        geometry_detector = _parse_geometry_detector(d["geometry_detector"])
+        for x in _list(d, "vertices", "map"):
+            key, p = _parse_vertex(x)
+            if key in vertices:
+                raise ValueError(f"vertex {key} listed twice")
+            vertices[key] = p
+        if not isinstance(d.get("nudges", []), list):
+            raise ValueError("map: nudges must be a list")
+        parsed = [_parse_nudge(x) for x in d.get("nudges", [])]
+        if len({n.key for n in parsed}) != len(parsed):
+            raise ValueError("a nudge is listed twice")
+        nudges = cg.sort_nudges(parsed)
     return BoardMap(
         profile=_str(d, "profile", "map"),
         frames=frames,
         cells=tuple(sorted(cells, key=lambda c: (c.u, c.v))),
         detector=detector,
         solver_version=_str(d, "solver_version", "map"),
+        vertices=dict(sorted(vertices.items())),
+        nudges=nudges,
+        geometry_detector=geometry_detector,
+    )
+
+
+def _num(d: dict[str, Any], key: str, what: str) -> float:
+    x = d[key]
+    if isinstance(x, bool) or not isinstance(x, int | float) or x != x or abs(x) > 1e6:
+        raise ValueError(f"{what}: {key} must be a finite number")
+    return float(x) + 0.0
+
+
+def _geometry_source(d: dict[str, Any], what: str) -> cg.GeometrySource:
+    s = d["source"]
+    if s not in cg.GEOMETRY_SOURCES:
+        raise ValueError(f"{what}: unknown source {s!r}")
+    return cast(cg.GeometrySource, s)
+
+
+def _parse_geometry_detector(g: Any) -> GeometryDetectorRef | None:
+    if g is None:
+        return None
+    _obj(g, "geometry_detector", {"version", "config"})
+    if not isinstance(g["config"], dict):
+        raise ValueError("geometry_detector: config must be an object")
+    cg.GeometryConfig.from_dict(g["config"])  # refuses unknown keys
+    return GeometryDetectorRef(_str(g, "version", "geometry_detector"), g["config"])
+
+
+def _parse_vertex(x: Any) -> tuple[cg.Vertex, cg.VertexPoint]:
+    _obj(x, "vertex", {"u", "v", "du", "dv", "h", "source", "known"})
+    u, v = _int(x, "u", "vertex"), _int(x, "v", "vertex")
+    what = f"vertex ({u}, {v})"
+    if not isinstance(x["known"], bool):
+        raise ValueError(f"{what}: known must be true or false")
+    return (u, v), cg.VertexPoint(
+        _num(x, "du", what), _num(x, "dv", what), _num(x, "h", what),
+        _geometry_source(x, what), x["known"],
+    )  # fmt: skip
+
+
+def _parse_corners(c: Any, what: str) -> tuple[cg.Corner, cg.Corner, cg.Corner, cg.Corner]:
+    if not isinstance(c, list) or len(c) != 4:
+        raise ValueError(f"{what}: corners must be a list of 4")
+    out = []
+    for k, x in enumerate(c):
+        w = f"{what} corner {k}"
+        if not isinstance(x, dict) or not isinstance(x.get("linked"), bool):
+            raise ValueError(f"{w}: linked must be true or false")
+        if x["linked"]:
+            _obj(x, w, {"linked"})
+            out.append(cg.LINKED)
+        else:
+            _obj(x, w, {"linked", "du", "dv", "h", "source"})
+            out.append(
+                cg.Corner(
+                    False,
+                    _num(x, "du", w),
+                    _num(x, "dv", w),
+                    _num(x, "h", w),
+                    _geometry_source(x, w),
+                )  # fmt: skip
+            )
+    if all(k.linked for k in out):
+        raise ValueError(f"{what}: corners are written only when one is unlinked")
+    return (out[0], out[1], out[2], out[3])
+
+
+def _parse_nudge(x: Any) -> cg.Nudge:
+    _obj(x, "nudge", {"frame_id", "u", "v", "corner", "dx", "dy"})
+    u, v = _int(x, "u", "nudge"), _int(x, "v", "nudge")
+    corner = x["corner"]
+    if corner is not None and (
+        isinstance(corner, bool) or not isinstance(corner, int) or not 0 <= corner <= 3
+    ):
+        raise ValueError(f"nudge ({u}, {v}): corner must be null or 0..3")
+    what = f"nudge ({u}, {v})"
+    return cg.Nudge(
+        _str(x, "frame_id", what), u, v, corner, _num(x, "dx", what), _num(x, "dy", what)
     )
 
 
@@ -451,7 +653,7 @@ def _parse_cell(c: Any, frames: dict[str, SourceFrame], schema: int) -> CellReco
         c,
         "cell",
         {"u", "v", "terrain", "flags", "ignore", "source", "notes", "validated", "evidence"},
-        frozenset({"hill"}),
+        frozenset({"hill", "corners"}) if schema >= 3 else frozenset({"hill"}),
     )
     u, v = _int(c, "u", "cell"), _int(c, "v", "cell")
     what = f"cell ({u}, {v})"
@@ -494,6 +696,7 @@ def _parse_cell(c: Any, frames: dict[str, SourceFrame], schema: int) -> CellReco
         notes=_str(c, "notes", what),
         validated=c["validated"],
         evidence=evidence,
+        corners=_parse_corners(c["corners"], what) if "corners" in c else None,
     )
 
 
@@ -638,8 +841,15 @@ def merge_board_map(
     detections: Mapping[str, CellClassification],
     existing: BoardMap | None = None,
     slopes: Mapping[str, Mapping[Cell, str]] | None = None,
+    vertices: Mapping[cg.Vertex, cg.VertexPoint] | None = None,
+    geometry_detector: GeometryDetectorRef | None = None,
 ) -> BoardMap:
     """Merge per-frame labels and detections into a board map (no file access).
+
+    ``vertices`` are the detector's vertex table (`cell_geometry.detect_vertices`), None when no
+    frame was measured: then ``existing``'s vertices are kept as they are. Otherwise the human
+    vertices of ``existing`` are kept and its detector vertices replaced. Every cell's corners
+    and the nudges of ``existing`` are always kept.
 
     ``slopes`` (by frame id, then cell) are the slopes of labelled hills. A cell that comes out
     as a hill without a hill attribute gets one from them (the slope all frames give, else
@@ -691,7 +901,13 @@ def merge_board_map(
             evidence=ev,
         )
         if prev is not None:
-            rec = replace(rec, hill=prev.hill, hill_source=prev.hill_source, notes=prev.notes)
+            rec = replace(
+                rec,
+                hill=prev.hill,
+                hill_source=prev.hill_source,
+                notes=prev.notes,
+                corners=prev.corners,
+            )
             if prev.validated:
                 rec = replace(
                     rec,
@@ -710,11 +926,16 @@ def merge_board_map(
         if rec.terrain == HILL:
             rec = _with_label_slope(rec, prev, _label_slope(slopes, key))
         cells.append(rec)
+    if vertices is None and existing is not None:
+        geometry_detector = existing.geometry_detector
     return BoardMap(
         profile=profile,
         frames=tuple(frames),
         cells=tuple(cells),
         detector=_detector_ref(detections),
+        vertices=cg.merge_vertices(None if existing is None else existing.vertices, vertices),
+        nudges=() if existing is None else existing.nudges,
+        geometry_detector=geometry_detector,
     )
 
 
@@ -783,9 +1004,13 @@ def build_board_map(
     model: CellModel | None = None,
     config: CellClassifierConfig | None = None,
     existing: BoardMap | None = None,
+    geometry: bool = True,
+    geometry_config: cg.GeometryConfig | None = None,
 ) -> BoardMap:
     """Build a board map from a calibration profile (``profile``, relative to ``root``), label
-    files of that profile, and, with ``detect``, the cell classifier run on each frame.
+    files of that profile, and, with ``detect``, the cell classifier run on each frame. With
+    ``detect`` and ``geometry``, each frame's overlay geometry is measured too
+    (`cell_geometry.measure_frame`) and merged into the vertex table.
 
     The source frames are ``frame_ids`` (default: every profile frame when detecting, else the
     labelled frames). A label file must name this profile and one of the source frames, with the
@@ -816,6 +1041,8 @@ def build_board_map(
         if fid not in chosen:
             raise ValueError(f"labels for frame {fid!r}, which is not a chosen source frame")
     detections: dict[str, CellClassification] = {}
+    measured: list[cg.FrameGeometry] = []
+    gcfg = geometry_config or cg.GeometryConfig()
     if detect:
         for fid in chosen:
             frame = cal.frames[fid]
@@ -830,6 +1057,10 @@ def build_board_map(
                 calibration_ref={"profile": profile},
                 image_path=Path(frame.path),
             )
+            if geometry:
+                measured.append(cg.measure_frame(image, frame, gcfg))
+    vertices = cg.detect_vertices(measured) if measured else None
+    geometry_ref = GeometryDetectorRef(cg.VERSION, gcfg.to_dict()) if measured else None
     frames = [
         SourceFrame(
             frame_id=fid,
@@ -845,7 +1076,9 @@ def build_board_map(
         fid: {(c.u, c.v): c.slope for c in lf.cells if c.slope is not None}
         for fid, lf in by_frame.items()
     }
-    board = merge_board_map(profile, frames, labels, detections, existing, slopes)
+    board = merge_board_map(
+        profile, frames, labels, detections, existing, slopes, vertices, geometry_ref
+    )
     summary = merge_summary(board)
     log.info(
         "board map built: %d cells, %d conflicting",

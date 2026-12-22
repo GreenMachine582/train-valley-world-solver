@@ -224,6 +224,62 @@ def write_result(
     return WrittenArtefacts(json_path, overlay_path)
 
 
+@dataclass(frozen=True)
+class CropBox:
+    """The frame pixels a cell crop covers, [x0, x1) x [y0, y1), and its output size."""
+
+    x0: int
+    y0: int
+    x1: int
+    y1: int
+    width: int
+    height: int
+
+    def to_crop(self, points: Any) -> list[tuple[float, float]]:
+        """Frame pixels to crop pixels."""
+        sx = self.width / (self.x1 - self.x0)
+        sy = self.height / (self.y1 - self.y0)
+        return [(float((x - self.x0) * sx), float((y - self.y0) * sy)) for x, y in points]
+
+
+def cell_crop_box(
+    frame: FrameCalibration,
+    u: int,
+    v: int,
+    pad: float = 0.5,
+    size: int = 128,
+    polygon: Any = None,
+) -> CropBox:
+    """The box of `render_cell_crop`. Without ``polygon``: the screen bounding box of the flat
+    cell grown by ``pad`` cells on every side. With ``polygon`` (the cell's 4 drawn corners,
+    `cell_geometry`): its bounding box grown about its centre by the same factor, 1 + 2 pad."""
+    if polygon is None:
+        c = np.array(
+            [
+                [u - pad, v - pad],
+                [u + 1 + pad, v - pad],
+                [u + 1 + pad, v + 1 + pad],
+                [u - pad, v + 1 + pad],
+            ]
+        )
+        pts = lattice.apply_homography(frame.board_to_screen_matrix, c)
+        lo, hi = pts.min(axis=0), pts.max(axis=0)
+    else:
+        p = np.asarray(polygon, dtype=np.float64)
+        mid = 0.5 * (p.min(axis=0) + p.max(axis=0))
+        half = 0.5 * (p.max(axis=0) - p.min(axis=0)) * (1 + 2 * pad)
+        lo, hi = mid - half, mid + half
+    x0, y0 = np.floor(lo).astype(int)
+    x1, y1 = np.ceil(hi).astype(int)
+    if x0 < 0 or y0 < 0 or x1 > frame.width or y1 > frame.height or x1 - x0 < 2 or y1 - y0 < 2:
+        raise ValueError(f"cell ({u}, {v}) is not inside frame {frame.frame_id!r}")
+    scale = size / max(x1 - x0, y1 - y0)
+    return CropBox(
+        int(x0), int(y0), int(x1), int(y1),
+        max(1, round((x1 - x0) * scale)), max(1, round((y1 - y0) * scale)),
+    )  # fmt: skip
+
+
 def render_cell_crop(
     image: filters.RgbArray,
     frame: FrameCalibration,
@@ -231,28 +287,16 @@ def render_cell_crop(
     v: int,
     pad: float = 0.5,
     size: int = 128,
+    polygon: Any = None,
 ) -> filters.RgbArray:
-    """An upright crop of board cell (u, v): the screen bounding box of the cell grown by ``pad``
-    cells on every side, scaled so its longer side is ``size`` px.
+    """An upright crop of board cell (u, v) (`cell_crop_box`), scaled so its longer side is
+    ``size`` px.
 
     Raises ``ValueError`` if the cell (with its padding) does not lie inside the frame.
     """
-    c = np.array(
-        [
-            [u - pad, v - pad],
-            [u + 1 + pad, v - pad],
-            [u + 1 + pad, v + 1 + pad],
-            [u - pad, v + 1 + pad],
-        ]
-    )
-    pts = lattice.apply_homography(frame.board_to_screen_matrix, c)
-    x0, y0 = np.floor(pts.min(axis=0)).astype(int)
-    x1, y1 = np.ceil(pts.max(axis=0)).astype(int)
+    box = cell_crop_box(frame, u, v, pad, size, polygon)
     h, w = image.shape[:2]
-    if x0 < 0 or y0 < 0 or x1 > w or y1 > h or x1 - x0 < 2 or y1 - y0 < 2:
+    if box.x1 > w or box.y1 > h:
         raise ValueError(f"cell ({u}, {v}) is not inside frame {frame.frame_id!r}")
-    crop = image[y0:y1, x0:x1]
-    scale = size / max(crop.shape[:2])
-    return filters.resize_rgb(
-        crop, max(1, round(crop.shape[1] * scale)), max(1, round(crop.shape[0] * scale))
-    )
+    crop = image[box.y0 : box.y1, box.x0 : box.x1]
+    return filters.resize_rgb(crop, box.width, box.height)

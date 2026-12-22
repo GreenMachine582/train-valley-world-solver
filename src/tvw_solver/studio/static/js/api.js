@@ -41,8 +41,9 @@ export const api = {
   defaults: () => call("GET", "/api/defaults"),
   sessions: () => call("GET", "/api/sessions"),
   session: (/** @type {string} */ profile) => call("GET", "/api/sessions/frames" + q({ profile })),
-  frameCells: (/** @type {string} */ profile, /** @type {string} */ frame_id) =>
-    call("GET", "/api/frames/cells" + q({ profile, frame_id })),
+  /** @param {string} profile @param {string} frame_id @param {string} [board_map] draw with this map's geometry */
+  frameCells: (profile, frame_id, board_map) =>
+    call("GET", "/api/frames/cells" + q(board_map ? { profile, frame_id, board_map } : { profile, frame_id })),
   detect: (/** @type {string} */ profile, /** @type {string} */ frame_id) =>
     call("POST", "/api/detect", { profile, frame_id }),
   // Label files are schema 2 documents (terrain, slope, flags, ignore); the API reads schema 1 files as schema 2.

@@ -12,7 +12,8 @@ read this page when they label cells or build the cell classifier (`src/tvw_solv
 
 Scope is **map tiles**. Buildings, labels and icons are not labelled; a cell hidden by one is marked `ignore`. A
 cell is described on three axes, in the label files (`tvw-cell-labels` schema 2,
-`perception/cell_labels.py`) and the board map (`tvw-board-map` schema 2, `perception/board_map.py`):
+`perception/cell_labels.py`) and the board map (`tvw-board-map` schema 3, whose tile part is schema 2's,
+`perception/board_map.py`):
 
 | Axis | Values | Meaning of the value (what the label says) |
 |---|---|---|

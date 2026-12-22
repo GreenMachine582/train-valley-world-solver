@@ -247,7 +247,8 @@ def test_a_map_round_trips_through_json(tmp_path: Path) -> None:
     loaded = BoardMap.load(path)
     assert loaded == board
     d = json.loads(path.read_text(encoding="utf-8"))
-    assert d["kind"] == "tvw-board-map" and d["schema"] == 2 and d["profile"] == PROFILE
+    assert d["kind"] == "tvw-board-map" and d["schema"] == 3 and d["profile"] == PROFILE
+    assert d["vertices"] == [] and d["nudges"] == [] and d["geometry_detector"] is None
     assert [f["frame_id"] for f in d["frames"]] == ["a", "b"]
     hill = next(c for c in d["cells"] if c["terrain"] == "hill")
     assert hill["hill"] == {"slope": "unknown"} and hill["source"] == {
@@ -291,7 +292,7 @@ def _hill(d: dict[str, Any]) -> int:
 
 BAD: dict[str, tuple[Mutation, str]] = {
     "kind": (_set(("kind",), "tvw-cell-labels"), "not a tvw-board-map"),
-    "schema": (_set(("schema",), 3), "not a tvw-board-map"),
+    "schema": (_set(("schema",), 4), "not a tvw-board-map"),
     "extra key": (_set(("extra",), 1), "unknown keys extra"),
     "missing key": (_drop(("frames",)), "missing frames"),
     "unknown terrain": (_set(("cells", 0, "terrain"), "swamp"), "unknown terrain"),
@@ -371,6 +372,8 @@ def test_a_schema_1_map_loads_through_the_mapping(tmp_path: Path) -> None:
             "source": {"class": "human", "hill": "human"}, "notes": "n", "validated": False,
             "evidence": []}  # fmt: skip
     old = _sample().to_dict()
+    for k in ("vertices", "nudges", "geometry_detector"):  # schema 3 only
+        del old[k]
     old.update(schema=1, cells=[cell, hill])
     board = BoardMap.from_dict(old)
     first, second = _cell(board, 0, 0), _cell(board, 1, 0)
@@ -379,7 +382,8 @@ def test_a_schema_1_map_loads_through_the_mapping(tmp_path: Path) -> None:
     )  # fmt: skip
     assert first.evidence[0].label == Tile("unknown", ("locked",))
     assert (second.terrain, second.hill.slope, second.hill_source) == ("hill", "u+", "human")
-    assert board.to_dict()["schema"] == 2  # written as schema 2
+    assert board.to_dict()["schema"] == 3  # written as schema 3
+    assert board.vertices == {} and board.nudges == ()
     assert BoardMap.from_dict(board.to_dict()) == board
     old["cells"][0]["class"] = "swamp"
     with pytest.raises(ValueError, match="unknown class"):

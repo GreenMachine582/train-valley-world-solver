@@ -66,6 +66,37 @@ conflict message). Tests check the fixtures against `studio/models.py`.
   view's "open in label view" uses it).
 - **Save:** `Ctrl+S` or Save sends `PUT /api/labels/file` with the `expected_hash` read with the file. On 409 a
   banner says the file changed on disk, keeps the edits and offers a reload. `?` shows the key help.
+- **Cell shapes:** each cell is drawn with its own 4 corners from `GET /api/frames/cells`: the session's board map
+  geometry when the map exists (default path as in the board view, `board-map-<name>.json` beside the profile), else
+  the frame's own readings, so the outlines follow the terraces EXP-008 measured.
+
+### Geometry mode
+
+![Geometry mode on pan-mid-004: a dragged shared vertex (top), a raised 2 x 2 block (right) and one cell distorted by an unlinked corner (orange square) beside normal cells](images/studio-geometry.png)
+
+Overlay geometry only, not a game rule: it moves where the overlay draws a cell, so it sits on the picture around
+hills, cliffs and water. A height is never a level or a build rule; those are found out live in the game. The geometry
+is saved in the session's board map (`tvw-board-map` schema 3), as 3-D board points projected through each frame's
+camera, so an edit made on one frame shows in every frame of the session. The Geometry box in the sidebar holds the
+map path, **Load**, **New map** (an empty map of the session, when none exists yet; the board view's Build adds labels
+and detector vertices), **Save**, **Undo** / **Redo**, **Raise** / **Lower** and **Relink**. `G` toggles the mode.
+Corners show as white dots (linked; hollow when unknown, i.e. interpolated or flat) and orange squares (unlinked).
+
+- **Drag a corner:** moves it in board space (du, dv). A linked corner is the shared vertex: every cell touching it
+  moves. **Shift+drag** moves it along the camera vertical (h), snapping to 0.5 (**Alt+Shift+drag**: no snapping).
+- **Ctrl+drag:** unlinks the corner of the cell under the pointer and moves only that cell's corner. **Relink** (`L`)
+  links the last unlinked corner back to its vertex (in geometry mode `L` relinks instead of toggling locked).
+- **Alt+drag:** a nudge, a screen offset of that point in this frame only.
+- **Clusters:** click a cell to select the connected cells with its terrain label (flood fill), Shift+click adds or removes
+  one cell, drag on empty space to lasso cells. `]` / `[` raise / lower the selection by 0.5: each shared vertex once,
+  so the selection moves as a block and the cells around it stretch. `Esc` clears the selection.
+- Each edit is drawn live while dragging, then applied by `POST /api/board-map/geometry` (a preview; nothing is
+  written) and the frame redrawn from its answer. `Ctrl+Z` / `Ctrl+Y` undo and redo geometry edits and `Ctrl+S` saves
+  the map (`PUT /api/board-map`, 409 on a stale hash) while the mode is on; the number, slope, `B` and `I` keys do not paint.
+
+Module: `geometry-tool.js`, hooked into the label view by `label-view.js` (it creates the tool, appends its box to the
+sidebar, passes the map path to `api.frameCells` and hands each loaded frame to it) and `frame-canvas.js` (an
+`afterDraw` hook for the handles).
 
 ## Board view
 
@@ -86,10 +117,11 @@ shaded from dark orange (low) to light (high) with an arrow towards the rising s
   the locked and blocked flags, ignore, slope (hills only), notes and the **validated** toggle are applied through `POST /api/board-map/edit` (a preview;
   nothing is written) and saved with **Save** / `Ctrl+S` (`PUT /api/board-map` with the `expected_hash` read with the
   file). On 409 a banner says the file changed on disk, keeps the edits and tells you to reload.
-- **Overlay on crops:** the crops from `GET /api/frames/crop` are the raw frame. The panel draws each frame's label
-  over its crop as a diamond in the class colour: an approximation (the central half of the crop, not the calibrated
-  polygon); a flagged label has a dashed outline. The overlay mode, opacity, `O` and held `R` of the label view apply to it too, with the controls in the
-  filter bar.
+- **Overlay on crops:** the crops from `GET /api/frames/crop` are the raw frame, boxed around the cell as drawn. The
+  panel draws each frame's label over its crop as the cell's real polygon in the terrain colour (`crop_polygons` of
+  the cell view: the saved map's geometry once the map is loaded or saved, else each frame's own readings); a flagged
+  label has a dashed outline. The overlay mode, opacity, `O` and held `R` of the label view apply to it too, with the
+  controls in the filter bar.
 - **Keys:** `N` / `P` next / previous conflicting cell, `V` toggles validated on the selected cell, `F` fit, `Esc`
   closes the panel.
 - **Filters and summary:** only conflicts, only unvalidated, one terrain, one flag (or ignore); other cells fade. The summary
@@ -101,7 +133,7 @@ The board view needs the real API: it does not work in mock mode. The screenshot
 (`calibration-session.json`, 8 frames) built with its label files and the detector.
 
 Modules: `api.js` (client), `mock.js`, `label-state.js` (tile labels, undo, dirty), `frame-canvas.js` (drawing and
-pointer), `viewport.js`, `cells-model.js`, `filters.js`, `colors.js`, `tile-palette.js` (tools and the palette), `tile-draw.js` (terrain fill, flag hatching, ignore cross), `tile-compare.js` (the detector on the tile axes), `overlay-settings.js` (overlay mode, opacity, raw key), `label-view.js` (the page), `main.js` (nav).
+pointer), `viewport.js`, `cells-model.js`, `filters.js`, `colors.js`, `tile-palette.js` (tools and the palette), `tile-draw.js` (terrain fill, flag hatching, ignore cross), `tile-compare.js` (the detector on the tile axes), `overlay-settings.js` (overlay mode, opacity, raw key), `geometry-tool.js` (geometry mode), `label-view.js` (the page), `main.js` (nav).
 The board view is in `js/board/` (`board-view.js` the page, `board-canvas.js`, `board-model.js` geometry and filters,
 `cell-panel.js`, `board-api.js`) with `css/board.css`.
 

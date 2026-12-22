@@ -650,7 +650,7 @@ def _build(client: TestClient, **extra: Any) -> dict[str, Any]:
 def test_board_map_build_put_get_round_trip(root: Path, client: TestClient) -> None:
     built = _build(client)
     doc = built["document"]
-    assert doc["kind"] == "tvw-board-map" and doc["schema"] == 2 and doc["profile"] == PROFILE
+    assert doc["kind"] == "tvw-board-map" and doc["schema"] == 3 and doc["profile"] == PROFILE
     assert doc["detector"]["detector_version"] == "cells-1"
     assert len(doc["frames"]) == 8 and sum(f["detected"] for f in doc["frames"]) == 8
     assert sum(1 for f in doc["frames"] if f["labels"]) == 3
@@ -682,13 +682,18 @@ def test_board_map_build_put_get_round_trip(root: Path, client: TestClient) -> N
 
 
 def _file_form(doc: dict[str, Any]) -> dict[str, Any]:
-    """An API document as the file holds it: no ``hill`` key unless the cell is a hill."""
+    """An API document as the file holds it: no ``hill`` key unless the cell is a hill, no
+    ``corners`` unless one is unlinked, and only ``linked`` in a linked corner."""
     out: dict[str, Any] = json.loads(json.dumps(doc))
     for c in out["cells"]:
         if c["hill"] is None:
             del c["hill"]
         if c["source"]["hill"] is None:
             del c["source"]["hill"]
+        if c["corners"] is None:
+            del c["corners"]
+        else:
+            c["corners"] = [{k: x for k, x in k4.items() if x is not None} for k4 in c["corners"]]
     return out
 
 
@@ -841,6 +846,162 @@ def test_board_map_cell_view_across_frames(read_client: TestClient) -> None:
         "/api/board-map/cell", params={"profile": PROFILE, "u": 900, "v": 900}
     ).json()
     assert far["frames"] == [] and far["crop_urls"] == {}
+
+
+# -- overlay geometry -----------------------------------------------------------------------
+
+TERRACE = "pan-mid-004"
+
+
+def _cells(client: TestClient, frame: str, board_map: str | None = None) -> dict[str, Any]:
+    params = {"profile": PROFILE, "frame_id": frame}
+    if board_map is not None:
+        params["board_map"] = board_map
+    r = client.get("/api/frames/cells", params=params)
+    assert r.status_code == 200, r.text
+    body: dict[str, Any] = r.json()
+    return body
+
+
+def _by_key(cells: dict[str, Any]) -> dict[tuple[int, int], dict[str, Any]]:
+    return {(c["u"], c["v"]): c for c in cells["cells"]}
+
+
+def test_frame_cells_are_drawn_with_the_frames_own_geometry(read_client: TestClient) -> None:
+    body = _cells(read_client, TERRACE)
+    assert body["geometry"] == "frame" and body["board_map"] is None
+    cam = body["camera"]
+    assert len(cam["projection"]) == 3 and len(cam["projection"][0]) == 4
+    assert cam["refit_points"] > 300 and 54.5 < cam["elevation_deg"] < 55.0
+    session = read_client.get("/api/sessions/frames", params={"profile": PROFILE}).json()
+    h = np.array(next(f for f in session["frames"] if f["frame_id"] == TERRACE)["board_to_screen"])
+    moved = 0
+    for c in body["cells"]:
+        assert len(c["polygon"]) == 4 and len(c["corners"]) == 4
+        flat = np.array(
+            [h @ [c["u"] + a, c["v"] + b, 1.0] for a, b in ((0, 0), (1, 0), (1, 1), (0, 1))]
+        )
+        flat = flat[:, :2] / flat[:, 2:]
+        if np.abs(np.array(c["polygon"]) - flat).max() > 5.0:
+            moved += 1
+            assert any(k["point"][2] != 0.0 for k in c["corners"])
+    assert moved > 100  # the +0.5 terrace
+    assert sum(c["geometry_known"] for c in body["cells"]) > 0.7 * len(body["cells"])
+
+
+def test_geometry_edits_preview_save_and_reach_every_frame(root: Path, client: TestClient) -> None:
+    rel = f"{EXP7}/board-map-geometry.json"
+    doc = _build(client, detect=False)["document"]
+    put = client.put("/api/board-map", json={"path": rel, "document": doc})
+    assert put.status_code == 200, put.text
+    base = _by_key(_cells(client, FRAME, rel))
+    assert _cells(client, FRAME, rel)["geometry"] == "board-map"
+    # a vertex whose four cells are all on the frame
+    u, v = next(
+        (u + 1, v + 1) for (u, v) in base
+        if all((u + a, v + b) in base for a in (0, 1) for b in (0, 1))
+    )  # fmt: skip
+    touching = [(u - 1, v - 1), (u, v - 1), (u - 1, v), (u, v)]
+    edits = [{"op": "move-vertex", "u": u, "v": v, "h": 1.5}]
+    r = client.post(
+        "/api/board-map/geometry", json={"document": doc, "edits": edits, "frame_id": FRAME}
+    )
+    assert r.status_code == 200, r.text
+    preview = r.json()
+    assert {
+        "u": u, "v": v, "du": 0.0, "dv": 0.0, "h": 1.5, "source": "human", "known": True,
+    } in preview["document"]["vertices"]  # fmt: skip
+    after = _by_key(preview["frame"])
+    changed = {k for k in base if after[k]["polygon"] != base[k]["polygon"]}
+    assert changed >= set(touching)
+    for key in changed - set(touching):  # unknown vertices interpolated from the new one
+        moved = [i for i in range(4) if after[key]["polygon"][i] != base[key]["polygon"][i]]
+        assert moved and not any(after[key]["corners"][i]["known"] for i in moved)
+    # nothing was written by the preview
+    assert sha256_of((root / rel).read_bytes()) == put.json()["file_hash"]
+
+    # an unlinked corner moves only its own cell
+    one = client.post(
+        "/api/board-map/geometry",
+        json={
+            "document": preview["document"],
+            "edits": [{"op": "move-corner", "u": u, "v": v, "corner": 0, "h": -0.5}],
+            "frame_id": FRAME,
+        },
+    ).json()
+    again = _by_key(one["frame"])
+    assert {k for k in after if again[k]["polygon"] != after[k]["polygon"]} == {(u, v)}
+    assert again[(u, v)]["corners"][0]["linked"] is False
+    cell = next(c for c in one["document"]["cells"] if (c["u"], c["v"]) == (u, v))
+    assert cell["corners"][0]["h"] == -0.5 and cell["corners"][1]["linked"] is True
+
+    # saved with the hash it was read with; a stale hash is refused
+    saved = client.put(
+        "/api/board-map",
+        json={"path": rel, "document": one["document"], "expected_hash": put.json()["file_hash"]},
+    )
+    assert saved.status_code == 200, saved.text
+    _err(
+        client.put(
+            "/api/board-map",
+            json={"path": rel, "document": doc, "expected_hash": put.json()["file_hash"]},
+        ),
+        409,
+        "conflict",
+    )
+    # every frame of the session draws the saved vertex through its own camera
+    for fid in (FRAME, TERRACE):
+        body = _cells(client, fid, rel)
+        cells = _by_key(body)
+        p = np.array(body["camera"]["projection"])
+        for key, k in zip(touching[:3], (2, 3, 1), strict=True):
+            if key in cells:
+                q = p @ np.array([u, v, 1.5, 1.0])
+                assert cells[key]["polygon"][k] == pytest.approx(list(q[:2] / q[2]), abs=1e-3)
+    # a rebuild on the saved map keeps the human geometry
+    rebuilt = _build(client, detect=False, base=rel)["document"]
+    assert any(x["u"] == u and x["v"] == v and x["h"] == 1.5 for x in rebuilt["vertices"])
+    kept = next(c for c in rebuilt["cells"] if (c["u"], c["v"]) == (u, v))
+    assert kept["corners"][0]["h"] == -0.5
+
+    # the cell view draws the cell on each crop
+    view = client.get(
+        "/api/board-map/cell", params={"profile": PROFILE, "u": u, "v": v, "board_map": rel}
+    ).json()
+    poly = view["crop_polygons"][FRAME]
+    assert len(poly["polygon"]) == 4 and max(poly["width"], poly["height"]) == 128
+    assert all(
+        -1 <= x <= poly["width"] + 1 and -1 <= y <= poly["height"] + 1 for x, y in poly["polygon"]
+    )
+    assert "board_map=" in view["crop_urls"][FRAME]
+    crop = client.get(view["crop_urls"][FRAME])
+    img = cv2.imdecode(np.frombuffer(crop.content, np.uint8), cv2.IMREAD_COLOR)
+    assert img is not None and img.shape[:2] == (poly["height"], poly["width"])
+
+
+def test_geometry_edit_errors(root: Path, client: TestClient) -> None:
+    doc = _build(client, detect=False)["document"]
+
+    def post(edits: list[dict[str, Any]], **extra: Any) -> Any:
+        return client.post(
+            "/api/board-map/geometry", json={"document": doc, "edits": edits, **extra}
+        )
+
+    _err(post([{"op": "unlink", "u": 0, "v": 0, "corner": 9}]), 422, "invalid-document")
+    _err(post([{"op": "raise", "cells": [[0, 0]]}]), 422, "invalid-document")
+    assert post([{"op": "fly", "u": 0, "v": 0}]).status_code == 422  # pydantic
+    _err(post([], frame_id="nope"), 404, "not-found")
+    assert post([]).json()["frame"] is None
+    other = {**doc, "profile": f"{EXP7}/calibration-pan-mid-009.json"}
+    rel = f"{EXP7}/other-map.json"
+    assert client.put("/api/board-map", json={"path": rel, "document": other}).status_code == 200
+    _err(
+        client.get(
+            "/api/frames/cells", params={"profile": PROFILE, "frame_id": FRAME, "board_map": rel}
+        ),
+        422,
+        "invalid-document",
+    )
 
 
 # -- pipeline -------------------------------------------------------------------------------

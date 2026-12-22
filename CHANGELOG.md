@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0](https://github.com/GreenMachine582/train-valley-world-solver/compare/v0.3.0...v0.4.0) (2026-12-22)
+
+
+### Features
+
+* **perception:** label and map cells by terrain, flags and ignore ([43598fa](https://github.com/GreenMachine582/train-valley-world-solver/commit/43598fab0687f9ac658cfa08a778ba22361ea520))
+* **studio:** toggle the label overlay, hold R for the raw frame ([f22e88c](https://github.com/GreenMachine582/train-valley-world-solver/commit/f22e88c2419f9e7a696c07314c78977ad53c5dba))
+
 ## [0.3.0](https://github.com/GreenMachine582/train-valley-world-solver/compare/v0.2.0...v0.3.0) (2026-12-21)
 
 

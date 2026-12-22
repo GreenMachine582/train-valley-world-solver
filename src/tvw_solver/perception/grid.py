@@ -221,9 +221,28 @@ def _input(role: Literal["image", "reference"], image: ImageArray, path: Path | 
     )
 
 
-def _candidates(
+@dataclass(frozen=True)
+class CrossingScore:
+    """Steps 2-4 of the pipeline: the crossing-score image and the two line directions.
+
+    ``score`` is high where both line families' smoothed dark-ridge strengths are high (the
+    grid's crossings) and zero outside the search mask. ``level`` is its 99.5th percentile
+    inside the mask, the reference that candidate thresholds are a fraction of.
+    """
+
+    score: NDArray[np.float32]
+    theta_u_deg: float
+    theta_v_deg: float
+    family_share: tuple[float, float]
+    level: float
+
+
+def crossing_score(
     signal: NDArray[np.float32], mask: NDArray[np.bool_], cfg: GridDetectionConfig
-) -> tuple[lattice.Points, tuple[float, float], dict[str, Any]] | _Refusal:
+) -> CrossingScore | None:
+    """The crossing score of a grey signal image (lines dark), or None without two line
+    families. `detect_grid` takes its candidates from it; `terrain` searches it for the game's
+    crossings near predicted vertices."""
     strength, direction = filters.dark_ridges(signal, cfg.ridge_sigma)
     # Clip the weights so a few strong edges (HUD panels, occluders) cannot outvote the many
     # faint grid-line pixels.
@@ -233,14 +252,9 @@ def _candidates(
         direction[mask], np.minimum(weights, cap), cfg.min_family_separation_deg
     )
     if fam is None:
-        return _Refusal("no-line-families", "no two line directions found", {})
+        return None
     t1, t2, s1, s2 = fam
     theta_u, theta_v = lattice.canonical_axes(t1, t2)
-    measured: dict[str, Any] = {
-        "theta_u_deg": round(theta_u, 2),
-        "theta_v_deg": round(theta_v, 2),
-        "family_share": [round(s1, 4), round(s2, 4)],
-    }
     smoothed = []
     for theta in (theta_u, theta_v):
         d = np.abs(direction - (theta % 180.0))
@@ -249,9 +263,25 @@ def _candidates(
         smoothed.append(filters.smooth_along(strength * weight, theta, cfg.along_line_length))
     crossing = filters.gaussian(np.sqrt(np.maximum(smoothed[0] * smoothed[1], 0.0)), 1.0)
     crossing[~mask] = 0.0
-    peaks = filters.local_maxima(crossing, cfg.nms_radius)
     level = float(np.percentile(crossing[mask], 99.5)) if mask.any() else 0.0
-    ys, xs = np.nonzero(peaks & (crossing > cfg.candidate_rel_threshold * level))
+    return CrossingScore(crossing, theta_u, theta_v, (s1, s2), level)
+
+
+def _candidates(
+    signal: NDArray[np.float32], mask: NDArray[np.bool_], cfg: GridDetectionConfig
+) -> tuple[lattice.Points, tuple[float, float], dict[str, Any]] | _Refusal:
+    cs = crossing_score(signal, mask, cfg)
+    if cs is None:
+        return _Refusal("no-line-families", "no two line directions found", {})
+    theta_u, theta_v = cs.theta_u_deg, cs.theta_v_deg
+    measured: dict[str, Any] = {
+        "theta_u_deg": round(theta_u, 2),
+        "theta_v_deg": round(theta_v, 2),
+        "family_share": [round(cs.family_share[0], 4), round(cs.family_share[1], 4)],
+    }
+    crossing = cs.score
+    peaks = filters.local_maxima(crossing, cfg.nms_radius)
+    ys, xs = np.nonzero(peaks & (crossing > cfg.candidate_rel_threshold * cs.level))
     scores = crossing[ys, xs]
     order = np.argsort(scores)[::-1][: cfg.max_candidates]
     xs, ys = xs[order], ys[order]

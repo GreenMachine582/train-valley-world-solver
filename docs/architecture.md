@@ -263,6 +263,26 @@ What is verified, and what is not:
   clouds. At the widest zoom, views with hills fit with RMS 1.05–1.11 px against 1.2: little margin.
 - Camera rotation: the user reports the game has none (pan by right-drag or the arrow keys, zoom with the
   wheel). `canonicalise` and the `axes-disagree` check still refuse a rotated lattice, as a safety check.
+- A frame's homography is one plane. On terraces the game draws its grid higher or lower, and those crossings
+  are off it (EXP-008, below). One frame in EXP-006/007, `pan-001`, was fitted partly on terrace crossings: its
+  homography is off by up to 3.9 px (0.25 cells) against a fit on its flat ground alone.
+
+#### Terrain offsets (measured; per-cell geometry not built yet)
+
+`perception/terrain.py` measures where the game's grid crossings sit against a frame's flat homography.
+Evidence: [EXP-008](../experiments/experiment-log.md#-exp-008--terrain-offsets-of-the-games-grid-against-the-flat-homography).
+
+- `fit_camera(homography, principal_point) -> CameraFit | None`: the pinhole camera behind a board homography
+  (square pixels, given principal point; the u and v axes must be orthogonal in camera space, which fixes the
+  focal length). `CameraFit.project(u, v, z)` adds a height in cell lengths, positive towards the camera. On
+  every EXP-006/007 frame with the client-area centre as principal point: focal length 4069–4130 px, elevation
+  54.7–54.8 degrees at every zoom step.
+- `crossing_points(score, level)` lists the crossing-score maxima (`grid.crossing_score`, the detector's own
+  steps 2–4); `plane_patches(points, weights, homography)` groups crossings one board step apart that share a
+  lattice phase; `fit_patch_height(patch, camera)` tries integer relabellings and fits one height each, and
+  returns the best with the runner-up's residual (a screen offset alone is ambiguous by about two cells of
+  height); `vertex_heights` gives each crossing's own vertex and height.
+- Not used by calibration or classification yet: the per-cell geometry task builds on it.
 
 #### Cell classification (implemented)
 

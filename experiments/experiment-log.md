@@ -1144,3 +1144,205 @@ once at about 44%, cause unknown); adjacent zoom
      icon by template match; height cues (an object's image extends upward on screen beyond its cell).
   4. Mask the badges and nameplates (they are UI overlays) before classifying.
   5. Use the cell classes to mask locked ground and hills in grid detection and registration (EXP-006 follow-up 4).
+
+---
+
+## 🧗 EXP-008 — Terrain offsets of the game's grid against the flat homography
+
+- **Status:** Done, with gaps. **Where the game draws grid crossings off the board plane, they sit on flat
+  terraces at discrete heights: +0.5 and −0.5 cell lengths, each the same in every frame and zoom step that sees
+  it (within 0.03), and probably −1.0.** One pinhole camera per frame, read out of the frame's own homography,
+  explains the offsets to 0.4–0.8 px. The offset grows in proportion to the pitch, at 0.27–0.38 pitch for half a
+  cell. One frame's calibration (`pan-001`) was biased by terrace crossings, by up to 0.25 cells. The dark rock
+  hills and the hatched faces show no crossings, so their heights are not measured.
+- **Date:** 2026-12-22. Offline only: no input was sent to the game and nothing was captured.
+- **Game version:** Steam build 16681853 (sidecars). In-game version unknown.
+- **Level / scenario:** the night-time level of EXP-003 to EXP-007, build mode (grid lines on).
+- **Environment:** 1440 x 1080 client area, Windows 11 Pro 10.0.26300, 100% scaling (sidecars). Python 3.12,
+  numpy and OpenCV as in EXP-006, solver 0.3.0 plus the code below. No new dependency.
+- **Question / hypothesis:** Owner feedback: the board overlay is off the picture around hills and cliffs, because
+  each frame's cells come from one flat homography while the game draws its grid on 3-D terrain. (1) In which
+  screen direction are the game's grid lines off the homography's vertices? (2) How does the offset scale with
+  the pitch across zoom? (3) Does it come in steps (levels) or vary smoothly? (4) Does one board vertex get the
+  same height in every frame? (5) Do hill grid lines bias the calibration fit? Then: which geometry model should
+  `per-cell-geometry` build?
+- **Setup:**
+  - The eight frames of EXP-007's session profile (`calibration-session.json`: ladder steps 5, 9, 13, 20,
+    `pan-001`, `pan-mid-002..004`) and `pan-mid-009` with its own profile.
+  - The zoom ladder of 07:00:24–07:00:42 UTC, steps 5–20 (16 frames in the git-ignored
+    `experiments/recon/2026-12-20/`; steps 5, 9, 13 and 20 are the committed ones), calibrated afresh with
+    `BoardCalibration` against step 5. Every step placed, and the four shared steps came out identical to the
+    session profile, so all frames share one board frame. That makes 20 distinct images in the board frame, plus
+    `pan-mid-009`.
+  - Code: [scripts/exp008_terrain_offsets.py](../scripts/exp008_terrain_offsets.py) (the driver) on
+    `perception/terrain.py` (new, tested: the camera fit, crossing patches, patch heights), and
+    `grid.crossing_score`, split out of `detect_grid`'s candidate step with no change in behaviour.
+- **Procedure:**
+  1. By eye: board overlays (flat lattice from the profile) on 2–5x crops, and contrast-stretched crops, around
+     the hill band below the factory (`zoom-ladder-009`, `-013`), the terraces of `pan-mid-009` and the hatched
+     strip across `pan-mid-004`.
+  2. **Camera.** A homography from the board plane fixes a pinhole camera once the principal point is given:
+     with square pixels the board's u and v axes must be orthogonal in camera space, which gives the focal length
+     (`fit_camera`). The equal-length condition is then a free check (`axis_ratio`). Two principal points were
+     tried: the client-area centre (720, 540), and a point on the board's horizon, which is the camera that keeps
+     the board's vertical vertical on screen. The homography alone cannot choose between them; the terrain does
+     (below).
+  3. **Crossings.** The crossing score of `detect_grid` (steps 2–4, `grid.crossing_score`), its local maxima above
+     0.15 of its 99.5th percentile (the detector's own rule), non-maximum suppression over a fifth of the pitch.
+  4. **Patches.** Crossings one board step apart (through the frame's homography) whose fractional board
+     coordinates agree within 0.12 cells are linked; groups of 12 or more are patches. A patch is grid drawn on
+     one plane parallel to the board. Its phase is the circular mean of the fractional coordinates.
+  5. **Heights.** For each patch, every integer relabelling (a, b) with |a|, |b| ≤ 6, and for each one height z
+     by least squares through the camera; the best and the runner-up ("alias") are kept with their RMS
+     (`fit_patch_height`). A screen offset alone is ambiguous: at this camera, a rise of about two cells lands a
+     vertex on another vertex's flat position. The period changes across the screen with the perspective, so over
+     a patch the wrong relabellings leave larger residuals. Then each crossing's own height (`vertex_heights`).
+  6. **Across frames.** The fitted patch height of every board vertex in every distinct image, compared per vertex.
+  7. **Bias.** Each frame's homography refitted on its main flat patch only (residual cut 2 px, as in the
+     detector), compared with the stored one over the frame, and the frame measured again where it moved more than
+     0.1 pitch.
+  8. Overlay crops: raw | flat lattice and crossings | the camera's lattice at the fitted heights.
+  9. Vertical references, by eye and with a 2-D FFT of 25–55 px patches: the hatching on cliff faces, the factory
+     chimney and an oil derrick seen at three screen positions.
+- **Observed result:**
+
+  **What the terrain looks like in build mode** (appearance only). The board is not one plane: there are flat
+  areas at different levels, joined by faces with fine stripes (the "hatched tiles" of EXP-001/007). On
+  `pan-mid-004` a hatched strip runs across the view, and the crossings above it sit off the flat lattice while
+  those below sit on it ([crop](evidence/exp-008/pan-mid-004-860-280.png)). The dark rock hills of EXP-007
+  (`dark-terrain`) carry no visible grid lines, and neither do the hatched faces.
+
+  **Camera** (centred principal point; all 25 frame entries in
+  [results.json](evidence/exp-008/results.json)):
+
+  | Frames | Pitch (px) | Focal length (px) | Elevation | Camera distance (cells) | Horizon (y px) |
+  |---|---|---|---|---|---|
+  | ladder steps 5–20 | 55.1 → 15.6 | 4069–4105 | 54.74–54.83° | 68 → 238 | −5233 to −5266 |
+  | `pan-mid-002..004`, `pan-mid-009` | 31.2–31.4 | 4091–4099 | 54.74–54.78° | 119–120 | −5249 to −5267 |
+  | `pan-001` (biased, below) | 15.6 | 4130 (4110 refitted) | 55.23° (54.76° refitted) | 242 | −5412 |
+
+  The equal-length check holds to 0.999–1.001 (`pan-001`: 1.009). So across a 3.5x zoom the camera keeps its
+  angle and focal length, and only its distance changes (inference: zoom moves the camera along its axis). The
+  elevation, 54.7°, is the angle whose tangent is √2, the classic isometric view; that may be a coincidence.
+  The horizon of every frame sits 5,800 px above the screen centre. The other camera, with the principal point
+  on that horizon, has a focal length of 7063–7250 px and keeps verticals vertical.
+
+  **Heights** (centred camera; z in cell lengths, positive towards the camera; RMS of the patch fit against the
+  next-best relabelling; patches of 20 or more crossings with RMS ≤ 1.5 px, distinct images):
+
+  | Patch (board u, v) | Images | z (cells) | RMS / alias RMS (px) | Per-crossing z spread (SD) | Offset (pitch) | Offset (px) |
+  |---|---|---|---|---|---|---|
+  | Terrace, u 3–31, v 40–64 (`pan-mid-004`: u 13–54, v 33–64) | ladder 12–20, `pan-mid-003`, `-004`; `pan-001` refitted | **+0.483 to +0.512**; `pan-001` +0.493 | 0.41–0.82 / 1.95–8.61 | 0.016–0.031 | 0.351–0.383 | 8.4 at pitch 24.6 → 5.0 at 15.6; 10.4 at 31.2 |
+  | Lower area, u 28–44, v −5 to 23 | ladder 8–20; `pan-001` refitted | **−0.460 to −0.504**; `pan-001` −0.493 | 0.56–1.11 / 3.22–8.27 | 0.017–0.059 | 0.267–0.283 | 10.4 at pitch 36.0 → 4.4 at 15.6 |
+  | Lower area, u 29–38, v −4 to 8 | ladder 19, 20 | −0.449, −0.482 | 0.65–0.66 / 1.31–1.69 | 0.042 | 0.25–0.27 | 4.2–4.5 |
+  | Locked ground edge, u 30–36, v −11 to −4 | ladder 18, 19, 20 | −0.968, −0.956, −0.916 (alias −3.4 to −3.5) | 0.50–0.70 / 0.70–0.83 | 0.04–0.06 | 0.48–0.50 | 8.3–9.3 |
+  | u 40–52, v 0–16 | ladder 18–20 | −1.23 to −1.31 | 1.26–1.84 / 2.2–2.8 | 0.04 | — | — |
+
+  The main flat patch of each frame fits at RMS 0.37–1.06 px with per-crossing spread 0.012–0.032 cells, so the
+  terraces fit about as well as the ground itself. The first three rows are well resolved (the alias is at least
+  twice the best RMS, mostly 4–10x). The locked-ground row is weakly resolved: its alias, 3.4 cells lower, fits
+  only 0.1–0.3 px worse. The last row fits worse than flat ground and is unresolved (it may mix two levels).
+
+  **(1) Direction.** Every offset lies along the camera's vertical at that point: the median distance of a
+  crossing from its projected vertical is 0.07–0.70 px on the 31 well-resolved off-plane patches. Raised ground moves up the
+  screen, lowered ground down. The vertical converges on a point about 2,900 px below the screen centre (y ≈
+  3,440), so the offset leans away from the centre column: +8 to +10° from vertical for the terrace at x ≈
+  1,180–1,300, +6 to +11° for the lower area at x ≈ 1,000–1,200, and about 0° for the patches near x = 720.
+  The other camera (verticals kept vertical) fits worse in 23 of the 30 off-plane patches, for example 0.56 against
+  1.53 px (`ladder-010`, lower area), 0.69 against 1.39 px (`pan-mid-004`, terrace), and better in three: the
+  unresolved patch, `pan-001`'s biased one and a padlock patch in `pan-mid-004`. It ties in four, all within 110 px
+  of the centre column, where the two predict the same direction. An oil derrick agrees: its tower's left edge
+  leans about +15°, +9° and +5° at x = 1,250, 1,022 and 655 (`zoom-ladder-005`, `-009`, `pan-mid-003`, read by
+  eye), where the camera predicts +11.9°, +6.4° and −1.5° plus the tower's own taper. The stripes on hatched
+  faces do not: they lean 0 to +2° where the camera predicts −5 to −8.5° (five patches in `pan-mid-009` and
+  `zoom-ladder-009`). So the hatching is not a vertical reference (it may not be vertical in 3-D; not known).
+
+  **(2) Scaling with pitch.** The offset in pixels is proportional to the pitch: the lower area moves 10.4 px at
+  pitch 36.0 and 4.4 px at 15.6, 0.267–0.283 pitch at every ladder step from 8 to 20; the terrace 0.351–0.383
+  pitch from step 12 to 20. In height units the patches read the same at every zoom step (−0.488 to −0.504 for
+  the lower area from step 8 to 17; −0.474, −0.486 and −0.460 at steps 18, 19 and 20). The offset per cell of height differs across
+  the screen (0.27 pitch per half cell low on the screen, 0.37 high up), as the camera predicts for the ray angle;
+  it does not change with zoom, since the camera angle does not.
+
+  **(3) Steps or smooth.** Steps, where crossings are seen. Each patch is flat (per-crossing spread 0.016–0.059
+  cells, the same as flat ground), patches sit at −1 (weak), −0.5, 0 and +0.5, and they are separated by the
+  hatched faces with no crossings, which look like vertical walls in the crops. No patch drifts in height across
+  its extent. Whether slopes exist (ground whose height varies smoothly) is not measured: if there are any, the
+  game draws no grid crossings on them in these frames. Whether every level is a multiple of 0.5 is not known:
+  only these levels were seen, and the −1 level is weakly resolved.
+
+  **(4) Same height in every frame.** Yes. Of 2,833 board vertices with a patch height in two or more distinct
+  images (19 images, `pan-001` left out by the bias rule), the per-vertex range has median 0.002 and 99th
+  percentile 0.054 cells. For the 615 off-plane vertices: median 0.029, 90th percentile 0.051, 99th 0.087. Nine
+  vertices disagree by more than 0.25: six sit on a terrace edge and get the upper level in one frame and the
+  lower in another (a vertex at the top of a wall and the one at its foot share a board (u, v)), three belong to
+  the unresolved patch.
+
+  **(5) Bias of the calibration fit.** Refitted on its flat patch alone, each frame's homography moves by at
+  most 0.17 px (0.008 pitch) at steps 5–17 and on `pan-mid-002..004`, and by 0.32–0.76 px (0.020–0.049 pitch) at
+  steps 18–20. Of their off-plane crossings, one (at step 18) lies within the detector's 2 px residual cut. **`pan-001` is
+  biased:** median 1.21 px, maximum 3.88 px (0.25 pitch); 473 of its 746 off-plane crossings lie within 2 px of
+  its stored lattice, so the fit took them in. Its camera reads elevation 55.23° and focal 4130 px against
+  54.76° and 4110 px after the refit, in line with every other frame. Measured on the refit, its terrace and lower
+  area read +0.493 and −0.493 (before: +0.116 and −0.369). This is EXP-006's "thin margin" at the widest zoom
+  (RMS 1.11 px against 1.2): the terrace in view pulled the plane
+  ([crop](evidence/exp-008/pan-001-1040-110.png): on the terrace the crossings sit on the stored lattice and off
+  the refitted one).
+
+  **What did not work, or is not covered:**
+  - **The hill band the owner pointed at.** Around the dark rock hills below the factory (`zoom-ladder-009`,
+    `-013`) the crossing maxima are scattered and form no patch: no grid crossings are drawn on the rocks or on
+    the hatched faces, and the light flat tiles between them show none either
+    ([crop](evidence/exp-008/zoom-ladder-009-400-820.png)). Heights there are unmeasured. The tile edges are
+    visible, so a later measurement could fit them instead of crossings.
+  - **Locked ground.** The padlock icon gives crossing-score maxima that are not crossings. `pan-mid-009`'s own
+    calibration rests on locked ground (200 points), and its patches fit at RMS 2–11 px: left out. Locked-ground
+    patches elsewhere fit poorly too, except the weak −0.9 row above.
+  - **A first attempt** searched a window of 0.45 pitch around each predicted vertex for the strongest crossing.
+    On the plain it found the vertex (90% within 0.007 pitch), but around buildings and hills it picked clutter,
+    and a window that small cannot see a shift of half a period. Patches replaced it.
+  - The model's z is in cell lengths under the centred camera. The other camera reads the terrace as +1.40 with
+    a relabelling of (1, −1); it fits worse, so it is not used, but the absolute scale rests on that comparison.
+- **Screenshots / artefacts:** [evidence/exp-008](evidence/exp-008/index.md): `results.json` (every frame's camera,
+  patches, heights, bias check, the remeasured `pan-001` and the cross-frame comparison) and five overlay crops.
+  Regenerate with `python scripts/exp008_terrain_offsets.py --recon experiments/recon/2026-12-20` (without
+  `--recon`, only the committed frames).
+- **Conclusion:** the offset is height. Each frame's homography is the ground plane of a pinhole camera at a fixed
+  angle (54.7°, focal length about 4,100 px with the principal point at the screen centre), and the game draws
+  its grid on flat terraces above and below that plane. A terrace's offset is along the camera's vertical,
+  proportional to the pitch, and the same in height units at every zoom and position. Where crossings are seen,
+  heights come in steps of half a cell length (+0.5, −0.5, probably −1.0), flat within each terrace and joined by
+  walls. A homography fitted with a terrace in view can be pulled off the ground, as in `pan-001`.
+- **Recommended model for `per-cell-geometry`:**
+  1. **Camera per frame:** `fit_camera(board_to_screen, (720, 540))`. Check each frame's focal length and
+     elevation against the session's (4069–4130 px and 54.7–54.8° so far); a frame outside is suspect.
+  2. **Ground homography from flat crossings only:** after calibration, split the frame's crossings into patches
+     and refit the homography on the main flat patch (the `pan-001` fix). Keep the board offset from
+     registration.
+  3. **A height per cell, not per shared vertex:** each cell has its own four corner heights, in cell lengths,
+     equal for a terrace cell. The cell's polygon is its four corners projected at those heights. A shared
+     per-vertex height cannot draw a wall: the vertex at the top of a wall and the one at its foot share a board
+     (u, v) (the six edge disagreements above), so shared vertices would turn every cliff into a slope. Four
+     corners per cell still allow a slope, if the owner confirms the game has them.
+  4. **Quantise to 0.5 cell lengths,** storing the measured value and its source (detector or human) beside it.
+     The detector sets a cell when all four of its corners belong to a patch with RMS ≤ 1 px and an alias RMS at
+     least twice the best; otherwise the cell stays at its stored height or at 0 with "height unknown".
+  5. **Store heights in the board map** (board coordinates), so they hold across frames and zoom: (4) shows the
+     same height for the same vertex in every frame.
+  6. **By hand where no crossings show** (rock hills, hatched faces, buildings, locked ground): the studio height
+     tool raises or lowers cells in steps of 0.5.
+  7. Expected gain, for the acceptance check: on the measured terraces the flat overlay is off by 0.27–0.38
+     pitch (4–10 px); the height model brings that to the patch RMS, 0.4–0.8 px.
+- **Open questions for the owner** (in the game):
+  1. Are heights in fixed levels? Is half a cell the step (is there a terraform tool, or a level editor, that
+     shows it)?
+  2. What are the striped ("hatched") faces: vertical cliffs, slopes, or a build-mode mark for unbuildable cells?
+     Can track go up or down them?
+  3. Are the dark rock hills impassable, and is there ground under them at a level?
+  4. Is locked ground lower than the unlocked ground next to it (it read about −0.95 at one edge)?
+  5. Does the camera ever tilt as it zooms (16 steps showed none), or can it be rotated?
+- **Follow-up:**
+  1. `per-cell-geometry`: the model above, with the acceptance numbers measured on the EXP-007 frames.
+  2. Heights where no crossings show: fit the visible tile edges (the hatched faces' top and bottom edges) with
+     the same camera, or take them by hand.
+  3. A daytime level or another board area with hills, to see more levels and any slopes.

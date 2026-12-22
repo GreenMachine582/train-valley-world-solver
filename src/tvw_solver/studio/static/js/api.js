@@ -1,7 +1,6 @@
 // Client for the studio API (docs/studio-api.md). `?mock=1` swaps in mock.js.
 
 import { MOCK_IMAGE, mockRequest } from "./mock.js";
-import { labelsFromView, labelsToView } from "./tiles-compat.js";
 
 export const MOCK = new URLSearchParams(location.search).has("mock");
 
@@ -46,10 +45,10 @@ export const api = {
     call("GET", "/api/frames/cells" + q({ profile, frame_id })),
   detect: (/** @type {string} */ profile, /** @type {string} */ frame_id) =>
     call("POST", "/api/detect", { profile, frame_id }),
-  // The API speaks tiles (schema 2); the v1 label UI sees class cells (tiles-compat.js).
-  readLabels: (/** @type {string} */ path) => call("GET", "/api/labels/file" + q({ path })).then(labelsToView),
+  // Label files are schema 2 documents (terrain, slope, flags, ignore); the API reads schema 1 files as schema 2.
+  readLabels: (/** @type {string} */ path) => call("GET", "/api/labels/file" + q({ path })),
   writeLabels: (/** @type {string} */ path, /** @type {any} */ document, /** @type {string|null} */ expected_hash) =>
-    call("PUT", "/api/labels/file", { path, document: labelsFromView(path, document), expected_hash }),
+    call("PUT", "/api/labels/file", { path, document, expected_hash }),
   /** @param {string} path a frame PNG path */
   imageUrl: (path) => (MOCK ? MOCK_IMAGE : "/api/frames/image" + q({ path })),
 };

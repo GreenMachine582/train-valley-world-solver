@@ -3,8 +3,10 @@
 import { h } from "./dom.js";
 
 const KEYS = [
-  ["1 - 9", "Pick the class with that number (see the palette)"],
-  ["0", "Unknown / erase: clear the label (a cell with no label is unlabelled)"],
+  ["1 - 5", "Terrain brush: ground, hill, cliff, water, unknown. Paints the terrain and keeps the cell's flags and ignore"],
+  ["0", "Erase brush: clear the cell's label (a cell with no label is unlabelled)"],
+  ["L / B", "Toggle locked / blocked on the hovered cell. The palette's flag buttons make a brush: the first cell of a drag decides add or remove"],
+  ["I", "Toggle ignore (hidden by a building or icon) on the hovered cell"],
   ["Q E C Z X", "Hill slope: u- (up-left), v+ (up-right), u+ (down-right), v- (down-left), unknown. Also sets the hovered hill cell"],
   ["Click / drag", "Paint the cell / brush across cells"],
   ["Wheel", "Zoom at the pointer"],

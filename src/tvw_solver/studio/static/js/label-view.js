@@ -8,6 +8,7 @@ import { FILTERS, disagrees } from "./filters.js";
 import { FrameCanvas, isTyping } from "./frame-canvas.js";
 import { createHelp } from "./help.js";
 import { LabelState } from "./label-state.js";
+import { bindOverlayKeys, overlayControls } from "./overlay-settings.js";
 
 /** Slope keys: the diagonals of the screen, since +u is down-right and +v up-right. */
 const SLOPE_KEYS = { q: "u-", e: "v+", c: "u+", z: "v-", x: "unknown" };
@@ -38,6 +39,8 @@ export async function mountLabelView(root) {
   /** @type {string|null} */ let failure = null;
   let labeller = localStorage.getItem(LABELLER_KEY) ?? ""; // sent on save; empty keeps the file's
 
+  const overlayBox = overlayControls(); // one element, moved into each re-rendered sidebar
+  bindOverlayKeys();
   const sidebar = h("div", { class: "sidebar" });
   const toolbar = h("div", { class: "toolbar" });
   const banner = h("div");
@@ -140,6 +143,7 @@ export async function mountLabelView(root) {
       ]),
       h("div", {}, [
         h("h3", {}, ["Show"]),
+        overlayBox,
         h("label", { class: "row" }, [
           h("input", { type: "checkbox", ...(fc.showDetector ? { checked: "" } : {}), onchange: (/** @type {any} */ e) => setDetector(e.target.checked) }),
           "detector class and confidence",

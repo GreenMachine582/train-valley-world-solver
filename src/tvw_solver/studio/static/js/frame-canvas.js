@@ -4,6 +4,7 @@
 import { colorOf, DISAGREE, LATTICE } from "./colors.js";
 import { cellAt } from "./cells-model.js";
 import { disagrees, passes } from "./filters.js";
+import { overlay } from "./overlay-settings.js";
 import { Viewport } from "./viewport.js";
 
 /** Slope -> index of the polygon edge it points at (corners are (u,v), (u+1,v), (u+1,v+1), (u,v+1)). */
@@ -39,6 +40,7 @@ export class FrameCanvas {
     this.#queued = false;
     this.#last = null;
     this.#bind();
+    overlay.onChange(() => this.render());
     new ResizeObserver(() => this.resize()).observe(canvas);
   }
 
@@ -91,25 +93,28 @@ export class FrameCanvas {
     if (!this.image) return;
     ctx.imageSmoothingEnabled = scale < 3;
     ctx.drawImage(this.image, 0, 0);
+    if (!overlay.visible) return; // O is off, or the raw key is held: the picture alone
+    const fill = overlay.mode === "fill";
+    const alpha = overlay.opacity;
     const px = 1 / scale; // one CSS pixel in frame units
     for (const c of this.cells) {
       const label = this.state.cls.get(c.key);
       const on = passes(this.filter, this.lowBelow, c, label);
       const bad = disagrees(label, c.det);
-      ctx.globalAlpha = on ? 1 : 0.18;
+      ctx.globalAlpha = (on ? 1 : 0.18) * alpha;
       ctx.beginPath();
       c.polygon.forEach(([qx, qy], i) => (i ? ctx.lineTo(qx, qy) : ctx.moveTo(qx, qy)));
       ctx.closePath();
-      if (label) {
+      if (label && fill) {
         ctx.fillStyle = colorOf(label) + "59";
         ctx.fill();
       }
       ctx.strokeStyle = bad && on ? DISAGREE : label ? colorOf(label) : LATTICE;
       ctx.lineWidth = (bad && on ? 3 : label ? 1.5 : 1) * px;
       ctx.stroke();
-      if (on) this.#drawMarks(ctx, c, label, px);
+      if (on) this.#drawMarks(ctx, c, label, px, alpha);
     }
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = alpha;
     for (const [c, colour, w] of /** @type {const} */ ([[this.focus, "#ffe14d", 4], [this.hovered, "#fff", 2.5]])) {
       if (!c) continue;
       ctx.beginPath();
@@ -122,7 +127,7 @@ export class FrameCanvas {
   }
 
   /** Detector dot and text, and the hill slope arrow. */
-  #drawMarks(ctx, /** @type {import("./cells-model.js").Cell} */ c, /** @type {string|undefined} */ label, px) {
+  #drawMarks(ctx, /** @type {import("./cells-model.js").Cell} */ c, /** @type {string|undefined} */ label, px, /** @type {number} */ alpha) {
     const cx = c.polygon.reduce((s, p) => s + p[0], 0) / 4;
     const cy = c.polygon.reduce((s, p) => s + p[1], 0) / 4;
     const size = this.#size(c);
@@ -138,12 +143,12 @@ export class FrameCanvas {
     ctx.beginPath();
     ctx.arc(cx, cy, Math.max(2.5 * px, (size / 7) * px), 0, 2 * Math.PI);
     ctx.fillStyle = c.det.label === "unknown" ? "#0008" : colorOf(c.det.label);
-    ctx.globalAlpha *= 0.35 + 0.65 * c.det.confidence;
+    ctx.globalAlpha = alpha * (0.35 + 0.65 * c.det.confidence);
     ctx.fill();
     ctx.strokeStyle = c.det.label === "unknown" ? "#fff" : "#000";
     ctx.lineWidth = px;
     ctx.stroke();
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = alpha;
     if (size >= 34) {
       ctx.font = `${11 * px}px system-ui, sans-serif`;
       ctx.textAlign = "center";

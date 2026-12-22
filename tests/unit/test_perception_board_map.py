@@ -23,7 +23,7 @@ from tvw_solver.perception.board_map import (
     merge_board_map,
     merge_summary,
 )
-from tvw_solver.perception.cell_labels import load_labels
+from tvw_solver.perception.cell_labels import Tile, load_labels, tile_of_class
 from tvw_solver.perception.cells import (
     DETECTOR_VERSION,
     FEATURES,
@@ -66,7 +66,12 @@ def _merge(
     existing: BoardMap | None = None,
 ) -> BoardMap:
     dets = {f: _det(f, c) for f, c in detections.items()}
-    return merge_board_map(PROFILE, _frames("a", "b"), labels, dets, existing)
+    tiles = {f: {k: tile_of_class(cls) for k, cls in m.items()} for f, m in labels.items()}
+    return merge_board_map(PROFILE, _frames("a", "b"), tiles, dets, existing)
+
+
+def _sources(rec: Any) -> tuple[str, str, str]:
+    return rec.terrain_source, rec.flags_source, rec.ignore_source
 
 
 def _cell(board: BoardMap, u: int, v: int) -> Any:
@@ -81,10 +86,11 @@ def _cell(board: BoardMap, u: int, v: int) -> Any:
 def test_a_label_takes_precedence_over_the_detector_and_the_disagreement_is_recorded() -> None:
     board = _merge({"a": {(0, 0): "plain-ground"}}, {"a": {(0, 0): ("red-tile", 0.9)}})
     rec = _cell(board, 0, 0)
-    assert (rec.cls, rec.class_source) == ("plain-ground", "human")
+    assert (rec.appearance, _sources(rec)) == ("plain-ground", ("human",) * 3)
     assert rec.conflicts() == ("label-detector",)
     assert rec.evidence[0].to_dict() == {
-        "frame_id": "a", "label": "plain-ground", "detector": "red-tile", "confidence": 0.9,
+        "frame_id": "a", "detector": "red-tile", "confidence": 0.9,
+        "label": {"terrain": "ground", "flags": [], "ignore": False},
     }  # fmt: skip
 
 
@@ -94,7 +100,8 @@ def test_a_label_the_detector_agrees_with_has_source_both() -> None:
         {"a": {(0, 0): ("object", 0.8)}, "b": {(0, 0): (UNKNOWN, 0.4)}},
     )
     rec = _cell(board, 0, 0)
-    assert (rec.cls, rec.class_source) == ("object", "both")
+    assert (rec.appearance, _sources(rec)) == ("object", ("both",) * 3)
+    assert rec.tile == Tile("unknown", (), True)
     assert rec.agreements() == 1 and rec.conflicts() == ()
     assert [e.frame_id for e in rec.evidence] == ["a", "b"]
 
@@ -102,7 +109,7 @@ def test_a_label_the_detector_agrees_with_has_source_both() -> None:
 def test_labels_that_differ_between_frames_give_unknown_and_a_conflict() -> None:
     board = _merge({"a": {(1, 2): "red-tile"}, "b": {(1, 2): "object"}}, {})
     rec = _cell(board, 1, 2)
-    assert (rec.cls, rec.class_source) == (UNKNOWN, "human")
+    assert (rec.tile, _sources(rec)) == (Tile(), ("human",) * 3)
     assert rec.conflicts() == ("labels",)
     assert conflicting_cells(board) == [rec]
     assert conflicting_cells(board, ["detector"]) == []
@@ -116,10 +123,12 @@ def test_without_labels_the_detectors_known_claims_decide() -> None:
             "b": {(0, 0): (UNKNOWN, 0.3), (1, 0): ("red-tile", 0.7), (2, 0): (UNKNOWN, 0.2)},
         },
     )
-    assert (_cell(board, 0, 0).cls, _cell(board, 0, 0).class_source) == ("object", "detector")
-    assert _cell(board, 1, 0).cls == UNKNOWN
+    assert (_cell(board, 0, 0).appearance, _sources(_cell(board, 0, 0))) == (
+        "object", ("detector",) * 3,
+    )  # fmt: skip
+    assert _cell(board, 1, 0).tile == Tile()
     assert _cell(board, 1, 0).conflicts() == ("detector",)
-    assert _cell(board, 2, 0).cls == UNKNOWN and _cell(board, 2, 0).conflicts() == ()
+    assert _cell(board, 2, 0).tile == Tile() and _cell(board, 2, 0).conflicts() == ()
 
 
 def test_other_agrees_with_unknown_and_conflicts_with_any_known_claim() -> None:
@@ -127,7 +136,7 @@ def test_other_agrees_with_unknown_and_conflicts_with_any_known_claim() -> None:
         {"a": {(0, 0): "other", (1, 0): "other"}},
         {"a": {(0, 0): (UNKNOWN, 0.3), (1, 0): ("plain-ground", 0.9)}},
     )
-    assert _cell(board, 0, 0).cls == "other"
+    assert _cell(board, 0, 0).tile == Tile()
     assert _cell(board, 0, 0).agreements() == 1 and _cell(board, 0, 0).conflicts() == ()
     assert _cell(board, 1, 0).conflicts() == ("label-detector",)
 
@@ -146,7 +155,7 @@ def test_summary_counts_agreements_and_conflicts() -> None:
 def test_merge_refuses_evidence_from_frames_that_are_not_sources() -> None:
     with pytest.raises(ValueError, match="not a source frame"):
         _merge({"c": {(0, 0): "object"}}, {})
-    with pytest.raises(ValueError, match="unknown label"):
+    with pytest.raises(ValueError, match="unknown class"):
         _merge({"a": {(0, 0): "swamp"}}, {})
 
 
@@ -159,49 +168,58 @@ def test_merge_refuses_detections_from_different_models() -> None:
 # -- edits and rebuilds ------------------------------------------------------------------------
 
 
-def test_edits_set_human_fields_and_keep_the_hill_attribute_with_the_hill_class() -> None:
+def test_edits_set_human_axes_and_keep_the_hill_attribute_with_the_hill_terrain() -> None:
     board = _merge({}, {"a": {(0, 0): ("dark-terrain", 0.7)}})
-    board = board.edit(0, 0, cls="hill", notes="ramp seen in game?").edit(0, 0, slope="u+")
+    board = board.edit(0, 0, terrain="hill", notes="ramp seen in game?").edit(0, 0, slope="u+")
     rec = _cell(board, 0, 0)
-    assert (rec.cls, rec.class_source, rec.hill.slope, rec.hill_source) == (
+    assert (rec.terrain, rec.terrain_source, rec.hill.slope, rec.hill_source) == (
         "hill", "human", "u+", "human",
     )  # fmt: skip
+    assert rec.flags_source == "detector"  # only the axis that was edited is human
     assert rec.evidence  # an edit keeps the evidence
-    assert _cell(board.edit(0, 0, cls="object"), 0, 0).hill is None
+    assert _cell(board.edit(0, 0, terrain="ground"), 0, 0).hill is None
+    flagged = _cell(board.edit(0, 0, flags=["blocked", "locked"], ignore=True), 0, 0)
+    assert (flagged.flags, flagged.ignore, flagged.flags_source) == (
+        ("locked", "blocked"), True, "human",
+    )  # fmt: skip
     with pytest.raises(ValueError, match="not a hill"):
-        board.edit(0, 0, cls="object").edit(0, 0, slope="v-")
-    with pytest.raises(ValueError, match="unknown class"):
-        board.edit(0, 0, cls="swamp")
+        board.edit(0, 0, terrain="ground").edit(0, 0, slope="v-")
+    with pytest.raises(ValueError, match="unknown terrain"):
+        board.edit(0, 0, terrain="swamp")
+    with pytest.raises(ValueError, match="unknown flag"):
+        board.edit(0, 0, flags=["haunted"])
     # A cell with no evidence can be added by hand.
-    assert _cell(board.edit(9, 9, cls="plain-ground"), 9, 9).evidence == ()
+    assert _cell(board.edit(9, 9, terrain="ground"), 9, 9).evidence == ()
 
 
 def test_rebuilding_keeps_validated_cells_and_human_edits() -> None:
     labels = {"a": {(0, 0): "plain-ground", (1, 0): "plain-ground", (2, 0): "red-tile"}}
     first = _merge(labels, {"a": {(3, 0): ("dark-terrain", 0.7)}})
     edited = (
-        first.edit(0, 0, cls="object", validated=True)  # validated against its label
-        .edit(3, 0, cls="hill", slope="v-", notes="steep")  # a map edit, not validated
+        first.edit(0, 0, ignore=True, validated=True)  # validated against its label
+        .edit(3, 0, terrain="hill", slope="v-", notes="steep")  # a map edit, not validated
         .edit(1, 0, notes="check by day")
     )
     changed = {"a": {(0, 0): "red-tile", (1, 0): "object", (2, 0): "object"}}
     again = _merge(changed, {"a": {(3, 0): ("dark-terrain", 0.6)}}, existing=edited)
     v = _cell(again, 0, 0)
-    assert (v.cls, v.validated, v.evidence[0].label) == ("object", True, "red-tile")
+    assert (v.terrain, v.flags, v.ignore, v.validated) == ("ground", (), True, True)
+    assert v.evidence[0].label == tile_of_class("red-tile")
     assert v.conflicts() == ()  # one label, no detector claim
     h = _cell(again, 3, 0)
-    assert (h.cls, h.hill.slope, h.notes) == ("hill", "v-", "steep")
+    assert (h.terrain, h.hill.slope, h.notes) == ("hill", "v-", "steep")
+    assert (h.terrain_source, h.flags_source) == ("human", "detector")
     assert h.evidence[0].confidence == 0.6  # evidence is refreshed
-    # Classes that came from labels follow the labels; notes stay.
-    assert (_cell(again, 1, 0).cls, _cell(again, 1, 0).notes) == ("object", "check by day")
-    assert _cell(again, 2, 0).cls == "object"
+    # Tiles that came from labels follow the labels; notes stay.
+    assert (_cell(again, 1, 0).appearance, _cell(again, 1, 0).notes) == ("object", "check by day")
+    assert _cell(again, 2, 0).appearance == "object"
 
 
 def test_a_conflict_resolved_in_the_labels_is_picked_up_on_rebuild() -> None:
     first = _merge({"a": {(0, 0): "red-tile"}, "b": {(0, 0): "object"}}, {})
-    assert _cell(first, 0, 0).cls == UNKNOWN
+    assert _cell(first, 0, 0).tile == Tile()
     again = _merge({"a": {(0, 0): "object"}, "b": {(0, 0): "object"}}, {}, existing=first)
-    assert _cell(again, 0, 0).cls == "object"
+    assert _cell(again, 0, 0).appearance == "object"
 
 
 def test_rebuild_refuses_a_map_of_another_profile() -> None:
@@ -218,7 +236,7 @@ def _sample() -> BoardMap:
         {"a": {(0, 0): "plain-ground", (1, 0): "other"}},
         {"a": {(0, 0): ("plain-ground", 0.91234567)}, "b": {(2, 3): ("object", 0.7)}},
     )
-    return board.edit(2, 3, cls="hill", notes="n").edit(0, 0, validated=True)
+    return board.edit(2, 3, terrain="hill", notes="n").edit(0, 0, validated=True)
 
 
 def test_a_map_round_trips_through_json(tmp_path: Path) -> None:
@@ -229,12 +247,13 @@ def test_a_map_round_trips_through_json(tmp_path: Path) -> None:
     loaded = BoardMap.load(path)
     assert loaded == board
     d = json.loads(path.read_text(encoding="utf-8"))
-    assert d["kind"] == "tvw-board-map" and d["schema"] == 1 and d["profile"] == PROFILE
+    assert d["kind"] == "tvw-board-map" and d["schema"] == 2 and d["profile"] == PROFILE
     assert [f["frame_id"] for f in d["frames"]] == ["a", "b"]
-    hill = next(c for c in d["cells"] if c["class"] == "hill")
+    hill = next(c for c in d["cells"] if c["terrain"] == "hill")
     assert hill["hill"] == {"slope": "unknown"} and hill["source"] == {
-        "class": "human", "hill": "human",
+        "terrain": "human", "flags": "detector", "ignore": "detector", "hill": "human",
     }  # fmt: skip
+    assert hill["flags"] == [] and hill["ignore"] is True
 
 
 Mutation = Callable[[dict[str, Any]], None]
@@ -267,24 +286,35 @@ def _dup_frame(d: dict[str, Any]) -> None:
 
 
 def _hill(d: dict[str, Any]) -> int:
-    return next(i for i, c in enumerate(d["cells"]) if c["class"] == "hill")
+    return next(i for i, c in enumerate(d["cells"]) if c["terrain"] == "hill")
 
 
 BAD: dict[str, tuple[Mutation, str]] = {
     "kind": (_set(("kind",), "tvw-cell-labels"), "not a tvw-board-map"),
-    "schema": (_set(("schema",), 2), "not a tvw-board-map"),
+    "schema": (_set(("schema",), 3), "not a tvw-board-map"),
     "extra key": (_set(("extra",), 1), "unknown keys extra"),
     "missing key": (_drop(("frames",)), "missing frames"),
-    "unknown class": (_set(("cells", 0, "class"), "swamp"), "unknown class"),
+    "unknown terrain": (_set(("cells", 0, "terrain"), "swamp"), "unknown terrain"),
+    "unknown flag": (_set(("cells", 0, "flags"), ["haunted"]), "unknown flag"),
+    "flag twice": (_set(("cells", 0, "flags"), ["locked", "locked"]), "given twice"),
+    "ignore not bool": (_set(("cells", 0, "ignore"), "yes"), "ignore must be"),
+    "class in schema 2": (_set(("cells", 0, "class"), "object"), "unknown keys class"),
     "u not int": (_set(("cells", 0, "u"), 1.5), "u must be an integer"),
     "u bool": (_set(("cells", 0, "u"), True), "u must be an integer"),
     "validated not bool": (_set(("cells", 0, "validated"), "yes"), "validated must be"),
-    "bad source": (_set(("cells", 0, "source", "class"), "guess"), "unknown class source"),
+    "bad source": (_set(("cells", 0, "source", "terrain"), "guess"), "unknown terrain source"),
     "cell extra key": (_set(("cells", 0, "colour"), "red"), "unknown keys colour"),
     "duplicate cell": (_dup_cell, "listed twice"),
     "duplicate frame": (_dup_frame, "frame is listed twice"),
     "evidence frame": (_set(("cells", 0, "evidence", 0, "frame_id"), "z"), "does not list"),
-    "evidence label": (_set(("cells", 0, "evidence", 0, "label"), "swamp"), "unknown label"),
+    "evidence label": (
+        _set(("cells", 0, "evidence", 0, "label"), "swamp"),
+        "expected an object with terrain",
+    ),
+    "evidence label terrain": (
+        _set(("cells", 0, "evidence", 0, "label"), {"terrain": "swamp", "flags": []}),
+        "unknown terrain",
+    ),
     "evidence empty": (
         _set(
             ("cells", 0, "evidence", 0),
@@ -313,7 +343,7 @@ def test_bad_documents_are_refused(case: str) -> None:
         BoardMap.from_dict(d)
 
 
-def test_the_hill_attribute_and_the_hill_class_go_together() -> None:
+def test_the_hill_attribute_and_the_hill_terrain_go_together() -> None:
     d = _sample().to_dict()
     i = _hill(d)
     no_attr = copy.deepcopy(d)
@@ -328,9 +358,32 @@ def test_the_hill_attribute_and_the_hill_class_go_together() -> None:
     with pytest.raises(ValueError, match="unknown slope"):
         BoardMap.from_dict(bad_slope)
     not_hill = copy.deepcopy(d)
-    not_hill["cells"][i]["class"] = "object"
+    not_hill["cells"][i]["terrain"] = "ground"
     with pytest.raises(ValueError, match="hill attribute"):
         BoardMap.from_dict(not_hill)
+
+
+def test_a_schema_1_map_loads_through_the_mapping(tmp_path: Path) -> None:
+    ev = {"frame_id": "a", "label": "padlock-tile", "detector": "object", "confidence": 0.5}
+    cell = {"u": 0, "v": 0, "class": "object", "source": {"class": "both"}, "notes": "",
+            "validated": True, "evidence": [ev]}  # fmt: skip
+    hill = {"u": 1, "v": 0, "class": "hill", "hill": {"slope": "u+"},
+            "source": {"class": "human", "hill": "human"}, "notes": "n", "validated": False,
+            "evidence": []}  # fmt: skip
+    old = _sample().to_dict()
+    old.update(schema=1, cells=[cell, hill])
+    board = BoardMap.from_dict(old)
+    first, second = _cell(board, 0, 0), _cell(board, 1, 0)
+    assert (first.tile, _sources(first), first.validated) == (
+        Tile("unknown", (), True), ("both",) * 3, True,
+    )  # fmt: skip
+    assert first.evidence[0].label == Tile("unknown", ("locked",))
+    assert (second.terrain, second.hill.slope, second.hill_source) == ("hill", "u+", "human")
+    assert board.to_dict()["schema"] == 2  # written as schema 2
+    assert BoardMap.from_dict(board.to_dict()) == board
+    old["cells"][0]["class"] = "swamp"
+    with pytest.raises(ValueError, match="unknown class"):
+        BoardMap.from_dict(old)
 
 
 def test_load_names_the_file(tmp_path: Path) -> None:
@@ -385,9 +438,9 @@ def test_build_from_files_merges_labels_and_detections(session: dict[str, Any]) 
     )
     assert board.detector is not None and board.detector.model_id == session["model"].model_id
     first = _cell(board, *session["labelled"][0])
-    assert first.cls == "other" and first.class_source == "human"
+    assert first.tile == Tile() and first.terrain_source in ("human", "both")
     detected = [c for c in board.cells if not c.labels]
-    right = sum(c.cls == session["cells"][(c.u, c.v)] for c in detected)
+    right = sum(c.tile == tile_of_class(session["cells"][(c.u, c.v)]) for c in detected)
     assert right / len(detected) > 0.9
     labels_only = build_board_map(root, PROFILE, [lf], detect=False)
     assert len(labels_only.cells) == 5 and labels_only.detector is None
@@ -419,8 +472,8 @@ def test_cli_writes_a_map_and_keeps_human_work(
     board = BoardMap.load(out)
     assert printed["cells"] == len(board.cells) and printed["labelled_cells"] == 5
     u, v = session["labelled"][1]
-    board.edit(u, v, cls="hill", validated=True).save(out)
+    board.edit(u, v, terrain="hill", validated=True).save(out)
     assert main([*args, "--existing", str(out)]) == EXIT_FOUND
     capsys.readouterr()
-    assert _cell(BoardMap.load(out), u, v).cls == "hill"
+    assert _cell(BoardMap.load(out), u, v).terrain == "hill"
     assert main([*args[:-2], "--out", str(out), "--frame", "nope"]) == EXIT_ERROR

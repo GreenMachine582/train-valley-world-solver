@@ -292,10 +292,14 @@ numpy and OpenCV (ADR-005), no new dependency.
   detector version, model id, features, config, solver version. Logs `cells_classified`.
 - `CellClassifierConfig`: every threshold (`from_dict` refuses unknown keys). The margins are calibration data for
   1440 x 1080. The decision thresholds were chosen by leave-one-frame-out on the train split only.
-- `cell_labels.py`: the label format (`tvw-cell-labels`, schema 1: frame id, image and content hash, calibration
-  profile and frame, split, labeller, review status, date, cells as {u, v, class} in board coordinates),
-  `fit_from_labels`, and `evaluate` (confusion matrix; per-class precision and recall, where an unknown prediction
-  is a miss for recall and not counted for precision; unknown rate; wrong rate).
+- `cell_labels.py`: the label format (`tvw-cell-labels`, schema 2: frame id, image and content hash, calibration
+  profile and frame, split, labeller, review status, date, cells as {u, v, terrain, slope?, flags, ignore?} in board
+  coordinates; terrain, flags and `ignore` are described in [cell-classes.md](cell-classes.md)). Schema 1 files
+  (one `class` per cell) still load through `tile_of_class` and are written back as schema 2. Also
+  `fit_from_labels`, `evaluate` (the cells-1 class view: confusion matrix; per-class precision and recall, where an
+  unknown prediction is a miss for recall and not counted for precision; unknown rate; wrong rate) and
+  `evaluate_axes` (the same predictions on the tile axes: the five detector classes read as ground, unknown
+  terrain, locked, blocked and ignore, each axis scored one against the rest).
 - `overlay.render_cell_overlay` tints each cell by class (unknown: outline only) and writes the tag and confidence
   where a cell is at least 28 px across.
 
@@ -305,7 +309,8 @@ registers it against the profile's anchors. Without a profile it calibrates the 
 then that frame's own canonical lattice. It writes `<stem>.cells.json` and `<stem>.cells-overlay.png` and exits 0
 when classified, 2 when the frame did not calibrate, 1 on bad input and 64 on a usage error. `tvw-detect cells-fit
 <labels...> [--split train]` writes a model, and `tvw-detect cells-eval <labels...> [--split test] [--model M]`
-prints the measures overall and per frame. Paths in label files are relative to `--root` (default: the current
+prints the measures overall and per frame (the class view under `overall` and `per_frame`, the tile view under
+`tiles`). Paths in label files are relative to `--root` (default: the current
 folder).
 
 What is verified, and what is not (EXP-007):
@@ -320,32 +325,37 @@ What is verified, and what is not (EXP-007):
 
 #### Board map
 
-`perception/board_map.py` keeps one record per board cell of a session: the file `tvw-board-map`, schema 1, keyed
+`perception/board_map.py` keeps one record per board cell of a session: the file `tvw-board-map`, schema 2, keyed
 by board (u, v) in one calibration profile. It records the profile path, the detector (version, model id, config)
-and the source frames (frame id, image, content hash, label file, whether detected). Each cell has a `class` (a
-cells-1 class, `hill`, `other` or `unknown`), a `hill` attribute `{slope: unknown | u+ | u- | v+ | v-}` present
-only on a hill, `notes`, `validated`, a source per field (`detector`, `human`, `both`) and its per-frame evidence:
-each frame's label (if labelled) and the detector's label and confidence. Loading refuses unknown keys, classes,
-slopes and sources, duplicate cells or frames, and evidence from a frame the map does not list.
+and the source frames (frame id, image, content hash, label file, whether detected). Each cell has `terrain`,
+`flags` and `ignore` (the tile axes of [cell-classes.md](cell-classes.md)), a `hill` attribute
+`{slope: unknown | u+ | u- | v+ | v-}` present only on a hill, `notes`, `validated`, a source per axis and for the
+hill (`detector`, `human`, `both`) and its per-frame evidence: each frame's label as a tile (if labelled) and the
+detector's raw cells-1 label and confidence. Schema 1 maps (one `class` per cell) load through the same mapping as
+label files. Loading refuses unknown keys, terrains, flags, slopes and sources, duplicate cells or frames, and
+evidence from a frame the map does not list.
 
 - `build_board_map(root, profile, label_files, detect=True, existing=None)` checks each label file names the profile
   and the profile frame's content hash, runs `classify_cells` on each frame through its `FrameCalibration`, and
   calls `merge_board_map`, which needs no files.
-- Precedence: a validated cell keeps its class; then a person's edit of the map (`BoardMap.edit`); then the labels
-  (unanimous labels give the class, labels that differ give `unknown`); then the detector's known labels, the same
-  way. Rebuilding with `existing` keeps validated cells, map edits, hill attributes and notes, and replaces the
-  evidence. A label file counts as `human` whoever made it: the EXP-007 labels were made by an agent and are not
-  reviewed yet.
+- Precedence: a validated cell keeps its tile; then a person's edit of an axis of the map (`BoardMap.edit`); then
+  the labels (unanimous labels give the tile, labels that differ give the blank tile: unknown terrain, no flag);
+  then the detector's known labels, the same way. Rebuilding with `existing` keeps validated cells, map edits, hill
+  attributes and notes, and replaces the evidence. A label file counts as `human` whoever made it: the EXP-007
+  labels were made by an agent and are not reviewed yet.
 - Conflicts are kept in the evidence, never resolved silently: `CellRecord.conflicts()` reports `labels` (frames'
-  labels differ), `detector` (the detector's known labels differ between frames) and `label-detector`.
-  `conflicting_cells` lists them and `merge_summary` counts them. An `other` label agrees with `unknown`.
+  labels differ), `detector` (the detector's known labels differ between frames) and `label-detector` (a known
+  detector label is not the label's tile). A label and a detector label agree when the label is the tile the
+  detector label stands for, or the detector says `unknown` and the classifier has no class for the tile (hill,
+  cliff, water, a flagged ground, the blank tile).
 - `hill` is user-reported and unverified ([cell-classes.md](cell-classes.md)): only a person sets it.
 
 `tvw-detect board-map <profile> [labels...] [--root DIR] [--no-detect] [--frame ID] [--existing map.json] --out
 map.json` writes a map and prints its summary. On the EXP-007 session (seven label files, eight frames) the labels
-alone cover 546 cells and differ at one, (23, 5): `other` in `zoom-ladder-009`, `dark-terrain` in
-`zoom-ladder-013`. With the detector the map has 5653 cells, 487 where labels and detector agree, and 68 with a
-conflict (35 between the detector's frames, 38 between a label and the detector).
+alone cover 546 cells. Under schema 1 they differed at one, (23, 5): `other` in `zoom-ladder-009`,
+`dark-terrain` in `zoom-ladder-013`; both load as the blank tile, so under the tile mapping they agree. With the
+detector the map has 5653 cells, 496 where labels and detector agree, and 66 with a conflict (35 between the
+detector's frames, 37 between a label and the detector).
 
 #### Studio (scaffold)
 

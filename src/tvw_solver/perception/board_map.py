@@ -1,9 +1,9 @@
 """The board map: one record per board cell of a session, merged from labels and detections.
 
-A board map file (JSON, ``kind: tvw-board-map``, schema 1) is keyed by board (u, v) in one
-calibration profile::
+Scope is map tiles (docs/cell-classes.md). A board map file (JSON, ``kind: tvw-board-map``,
+schema 2) is keyed by board (u, v) in one calibration profile::
 
-    {"kind": "tvw-board-map", "schema": 1, "solver_version": "0.1.0",
+    {"kind": "tvw-board-map", "schema": 2, "solver_version": "0.1.0",
      "profile": "experiments/evidence/exp-007/calibration-session.json",
      "detector": {"detector_version": "cells-1", "model_id": "sha256:...", "config": {...}},
      "frames": [{"frame_id": "zoom-ladder-009",
@@ -11,39 +11,48 @@ calibration profile::
                  "content_hash": "sha256:...",
                  "labels": "experiments/evidence/exp-007/labels/zoom-ladder-009.json",
                  "detected": true}, ...],
-     "cells": [{"u": 3, "v": 12, "class": "plain-ground",
-                "source": {"class": "both"},
+     "cells": [{"u": 3, "v": 12, "terrain": "ground", "flags": [], "ignore": false,
+                "source": {"terrain": "both", "flags": "both", "ignore": "both"},
                 "notes": "", "validated": false,
-                "evidence": [{"frame_id": "zoom-ladder-009", "label": "plain-ground",
+                "evidence": [{"frame_id": "zoom-ladder-009",
+                              "label": {"terrain": "ground", "flags": [], "ignore": false},
                               "detector": "plain-ground", "confidence": 0.97}, ...]},
-               {"u": 4, "v": 12, "class": "hill", "hill": {"slope": "unknown"},
-                "source": {"class": "human", "hill": "human"}, ...}, ...]}
+               {"u": 4, "v": 12, "terrain": "hill", "flags": [], "ignore": false,
+                "hill": {"slope": "unknown"},
+                "source": {"terrain": "human", "flags": "human", "ignore": "human",
+                           "hill": "human"}, ...}, ...]}
 
-``class`` is one of `MAP_CLASSES`: a `cells.CLASSES` name, ``hill`` (user-reported, see
-docs/cell-classes.md; only a person sets it), ``other`` or ``unknown``. ``hill`` is present
-exactly when the class is ``hill``. ``source`` says where each of ``class`` and ``hill`` came
-from: ``detector``, ``human`` (a label file or an edit of the map) or ``both`` (a human label
-the detector agrees with). ``notes`` and ``validated`` are only ever set by a person.
-``detector`` is null when no frame was run through the cell classifier.
+``terrain`` is one of ``cell_labels.TERRAINS``, ``flags`` a subset of ``cell_labels.FLAGS`` and
+``ignore`` says the cell is hidden by a building or an icon (see ``cell_labels`` for the axes).
+A cell nothing is known about has terrain ``unknown`` and no flag. ``hill`` (the slope) is
+present exactly when the terrain is ``hill``. ``source`` says where each of the three axes and
+``hill`` came from: ``detector``, ``human`` (a label file or an edit of the map) or ``both`` (a
+human label the detector agrees with). ``notes`` and ``validated`` are only ever set by a
+person. ``detector`` is null when no frame was run through the cell classifier.
 
-``evidence`` holds, for each source frame that shows the cell, the frame's label (null if
-unlabelled) and the detector's label and confidence (null if the frame was not run through the
-detector or the cell was not a candidate there). Agreement and conflicts are computed from it
-(`CellRecord.conflicts`); the map never resolves a conflict silently.
+``evidence`` holds, for each source frame that shows the cell, the frame's label as a tile
+(null if unlabelled) and the detector's raw cells-1 label and confidence (null if the frame was
+not run through the detector or the cell was not a candidate there). The detector's label is
+read on the tile axes by ``cell_labels.detected_tile`` (plain-ground: ground; padlock-tile:
+locked; red-tile: blocked; dark-terrain: unknown terrain; object: ignore). A label and a detector
+label agree when the label is that tile, or the detector says ``unknown`` and the classifier has
+no class for the label (``cell_labels.undetectable``). Agreement and conflicts are computed from
+the evidence (`CellRecord.conflicts`); the map never resolves a conflict silently.
 
-How the class is chosen (`merge_board_map`):
+How the tile is chosen (`merge_board_map`):
 
-1. A ``validated`` cell of the existing map keeps its class, hill attribute, notes and sources.
-2. A class a person set by editing the existing map (a human class that the existing cell's
-   own evidence would not give by steps 3 and 4) is kept.
-3. Otherwise the labels decide: all labels the same gives that class (source ``both`` when the
-   detector's known labels are all that class too, else ``human``); labels that differ give
-   ``unknown``.
+1. A ``validated`` cell of the existing map keeps its tile, hill attribute, notes and sources.
+2. An axis a person set by editing the existing map (a human axis that the existing cell's own
+   evidence would not give by steps 3 and 4) is kept.
+3. Otherwise the labels decide: all labels the same gives that tile (sources ``both`` when the
+   detector's known labels are all that tile too, else ``human``); labels that differ give the
+   blank tile.
 4. Without labels the detector decides: its known (not ``unknown``) labels all the same gives
-   that class; none, or labels that differ, gives ``unknown``.
+   that tile; none, or labels that differ, gives the blank tile.
 
-The hill attribute and the notes of the existing map are always kept. Paths are relative to a
-root folder (the repository root), as in label files.
+The hill attribute and the notes of the existing map are always kept. Schema 1 maps (one
+``class`` per cell) still load, through ``cell_labels.tile_of_class``; maps are written as
+schema 2. Paths are relative to a root folder (the repository root), as in label files.
 """
 
 from __future__ import annotations
@@ -59,7 +68,17 @@ from typing import Any, Literal, cast, get_args
 from tvw_solver import __version__
 from tvw_solver.perception import filters
 from tvw_solver.perception.calibration import BoardCalibration
-from tvw_solver.perception.cell_labels import HILL, LABEL_CLASSES, NOT_DETECTED, OTHER, LabelFile
+from tvw_solver.perception.cell_labels import (
+    HILL,
+    LABEL_CLASSES,
+    TERRAINS,
+    LabelFile,
+    Tile,
+    detected_tile,
+    legacy_class,
+    tile_of_class,
+    undetectable,
+)
 from tvw_solver.perception.cells import (
     CLASSES,
     UNKNOWN,
@@ -72,10 +91,11 @@ from tvw_solver.perception.cells import (
 log = logging.getLogger(__name__)
 
 KIND = "tvw-board-map"
-SCHEMA = 1
-MAP_CLASSES: tuple[str, ...] = (*CLASSES, HILL, OTHER, UNKNOWN)
+SCHEMA = 2
+MAP_CLASSES: tuple[str, ...] = (*CLASSES, HILL, "other", UNKNOWN)  # the schema 1 classes
 DETECTOR_LABELS: tuple[str, ...] = (*CLASSES, UNKNOWN)
 CONFIDENCE_DIGITS = 4
+BLANK = Tile()
 
 Source = Literal["detector", "human", "both"]
 Slope = Literal["unknown", "u+", "u-", "v+", "v-"]
@@ -90,24 +110,31 @@ Cell = tuple[int, int]
 # -- records -----------------------------------------------------------------------------------
 
 
+def label_agrees(label: Tile, detector: str) -> bool:
+    """A frame's label and the detector's label agree (see the module docstring)."""
+    if detector == UNKNOWN:
+        return undetectable(label)
+    return detected_tile(detector) == label
+
+
 @dataclass(frozen=True)
 class FrameEvidence:
     """What one frame says about one cell: its label, and the detector's label and confidence."""
 
     frame_id: str
-    label: str | None = None
+    label: Tile | None = None
     detector: str | None = None
     confidence: float | None = None
 
     @property
     def agrees(self) -> bool:
-        """The frame's label and detector label agree (``other`` agrees with ``unknown``)."""
+        """The frame's label and detector label agree."""
         return _agrees(self)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "frame_id": self.frame_id,
-            "label": self.label,
+            "label": None if self.label is None else self.label.to_dict(),
             "detector": self.detector,
             "confidence": None
             if self.confidence is None
@@ -124,8 +151,12 @@ class HillAttribute:
 class CellRecord:
     u: int
     v: int
-    cls: str = UNKNOWN
-    class_source: Source = "detector"
+    terrain: str = "unknown"
+    flags: tuple[str, ...] = ()
+    ignore: bool = False
+    terrain_source: Source = "detector"
+    flags_source: Source = "detector"
+    ignore_source: Source = "detector"
     hill: HillAttribute | None = None
     hill_source: Source | None = None
     notes: str = ""
@@ -133,7 +164,17 @@ class CellRecord:
     evidence: tuple[FrameEvidence, ...] = ()
 
     @property
-    def labels(self) -> tuple[str, ...]:
+    def tile(self) -> Tile:
+        return Tile(self.terrain, self.flags, self.ignore)
+
+    @property
+    def appearance(self) -> str:
+        """The cells-1 class that shows the tile (``unknown`` for a blank one): a view for
+        summaries and the v1 studio UI, not stored."""
+        return legacy_class(self.tile, UNKNOWN)
+
+    @property
+    def labels(self) -> tuple[Tile, ...]:
         return tuple(e.label for e in self.evidence if e.label is not None)
 
     @property
@@ -143,29 +184,36 @@ class CellRecord:
 
     def conflicts(self) -> tuple[ConflictKind, ...]:
         """``labels``: the frames' labels differ. ``detector``: the detector's known labels
-        differ between frames. ``label-detector``: a known detector label differs from a label
-        (on an ``other`` cell any known detector label does, since it should say unknown)."""
+        differ between frames. ``label-detector``: a known detector label is not a label's tile
+        (so on a hill, cliff or water cell any known detector label conflicts, since it should
+        say unknown)."""
         out: list[ConflictKind] = []
         labels, claims = set(self.labels), set(self.detector_claims)
         if len(labels) > 1:
             out.append("labels")
         if len(claims) > 1:
             out.append("detector")
-        if (
-            labels
-            and claims
-            and (len(labels | claims) > 1 or any(x in NOT_DETECTED for x in labels))
-        ):
+        if any(detected_tile(c) != lab for lab in labels for c in claims):
             out.append("label-detector")
         return tuple(out)
 
     def agreements(self) -> int:
-        """Frames whose label and detector label agree (``other`` agrees with ``unknown``)."""
+        """Frames whose label and detector label agree."""
         return sum(1 for e in self.evidence if _agrees(e))
 
     def to_dict(self) -> dict[str, Any]:
-        d: dict[str, Any] = {"u": self.u, "v": self.v, "class": self.cls}
-        source: dict[str, str] = {"class": self.class_source}
+        d: dict[str, Any] = {
+            "u": self.u,
+            "v": self.v,
+            "terrain": self.terrain,
+            "flags": list(self.flags),
+            "ignore": self.ignore,
+        }
+        source: dict[str, str] = {
+            "terrain": self.terrain_source,
+            "flags": self.flags_source,
+            "ignore": self.ignore_source,
+        }
         if self.hill is not None:
             d["hill"] = {"slope": self.hill.slope}
             source["hill"] = self.hill_source or "human"
@@ -179,7 +227,7 @@ class CellRecord:
 def _agrees(e: FrameEvidence) -> bool:
     if e.label is None or e.detector is None:
         return False
-    return e.label == e.detector or (e.label in NOT_DETECTED and e.detector == UNKNOWN)
+    return label_agrees(e.label, e.detector)
 
 
 @dataclass(frozen=True)
@@ -236,29 +284,36 @@ class BoardMap:
         u: int,
         v: int,
         *,
-        cls: str | None = None,
+        terrain: str | None = None,
+        flags: Iterable[str] | None = None,
+        ignore: bool | None = None,
         slope: Slope | None = None,
         notes: str | None = None,
         validated: bool | None = None,
     ) -> BoardMap:
         """A copy with a person's edit of one cell (a new record if the map lacks it).
 
-        Setting ``cls`` to ``hill`` adds a hill attribute (slope unknown unless given); any
-        other class drops it. ``slope`` needs the cell to be a hill.
+        Each axis given (``terrain``, ``flags``, ``ignore``) is set with source ``human``. Setting
+        the terrain to ``hill`` adds a hill attribute (slope unknown unless given); any other
+        terrain drops it. ``slope`` needs the cell to be a hill.
         """
         old = self.get(u, v) or CellRecord(u, v)
         rec = old
-        if cls is not None:
-            _check_member(cls, MAP_CLASSES, "class")
-            rec = replace(rec, cls=cls, class_source="human")
-            if cls == HILL and rec.hill is None:
+        if terrain is not None:
+            _check_member(terrain, TERRAINS, "terrain")
+            rec = replace(rec, terrain=terrain, terrain_source="human")
+            if terrain == HILL and rec.hill is None:
                 rec = replace(rec, hill=HillAttribute(), hill_source="human")
-            elif cls != HILL:
+            elif terrain != HILL:
                 rec = replace(rec, hill=None, hill_source=None)
+        if flags is not None:
+            rec = replace(rec, flags=Tile(rec.terrain, tuple(flags)).flags, flags_source="human")
+        if ignore is not None:
+            rec = replace(rec, ignore=ignore, ignore_source="human")
         if slope is not None:
             _check_member(slope, SLOPES, "slope")
-            if rec.cls != HILL:
-                raise ValueError(f"cell ({u}, {v}) is {rec.cls!r}, not a hill: no slope")
+            if rec.terrain != HILL:
+                raise ValueError(f"cell ({u}, {v}) is {rec.terrain!r}, not a hill: no slope")
             rec = replace(rec, hill=HillAttribute(slope), hill_source="human")
         if notes is not None:
             rec = replace(rec, notes=notes)
@@ -280,7 +335,8 @@ class BoardMap:
 
     @classmethod
     def from_dict(cls, d: Any) -> BoardMap:
-        """Build from a parsed document. Raises ``ValueError`` on anything malformed."""
+        """Build from a parsed document (schema 1 or 2). Raises ``ValueError`` on anything
+        malformed."""
         return _parse_map(d)
 
     def to_json(self) -> str:
@@ -340,8 +396,9 @@ def _list(d: dict[str, Any], key: str, what: str) -> list[Any]:
 
 
 def _parse_map(d: Any) -> BoardMap:
-    if not isinstance(d, dict) or d.get("kind") != KIND or d.get("schema") != SCHEMA:
-        raise ValueError(f"not a {KIND} schema {SCHEMA} document")
+    if not isinstance(d, dict) or d.get("kind") != KIND or d.get("schema") not in (1, 2):
+        raise ValueError(f"not a {KIND} schema 1 or 2 document")
+    schema = d["schema"]
     _obj(d, "map", {"kind", "schema", "solver_version", "profile", "detector", "frames", "cells"})
     detector = None
     if d["detector"] is not None:
@@ -359,7 +416,8 @@ def _parse_map(d: Any) -> BoardMap:
         raise ValueError("a frame is listed twice")
     if detector is None and any(f.detected for f in frames):
         raise ValueError("frames are marked detected but the map names no detector")
-    cells = tuple(_parse_cell(c, {f.frame_id: f for f in frames}) for c in _list(d, "cells", "map"))
+    by_id = {f.frame_id: f for f in frames}
+    cells = tuple(_parse_cell(c, by_id, schema) for c in _list(d, "cells", "map"))
     keys = [(c.u, c.v) for c in cells]
     if len(set(keys)) != len(keys):
         dup = next(k for k in keys if keys.count(k) > 1)
@@ -386,20 +444,24 @@ def _parse_frame(f: Any) -> SourceFrame:
     )
 
 
-def _parse_cell(c: Any, frames: dict[str, SourceFrame]) -> CellRecord:
+def _parse_cell(c: Any, frames: dict[str, SourceFrame], schema: int) -> CellRecord:
+    if schema == 1:
+        c = _cell_from_schema_1(c)
     _obj(
         c,
         "cell",
-        {"u", "v", "class", "source", "notes", "validated", "evidence"},
+        {"u", "v", "terrain", "flags", "ignore", "source", "notes", "validated", "evidence"},
         frozenset({"hill"}),
     )
     u, v = _int(c, "u", "cell"), _int(c, "v", "cell")
     what = f"cell ({u}, {v})"
-    cls = _str(c, "class", what)
-    _check_member(cls, MAP_CLASSES, "class")
+    try:
+        tile = Tile.from_dict({k: c[k] for k in ("terrain", "flags", "ignore")}, what)
+    except ValueError as exc:
+        raise ValueError(str(exc)) from exc
     src = c["source"]
     has_hill = "hill" in c
-    _obj(src, f"{what} source", {"class", "hill"} if has_hill else {"class"})
+    _obj(src, f"{what} source", {"terrain", "flags", "ignore", "hill"} if has_hill else _AXES)
     for k, s in src.items():
         if s not in SOURCES:
             raise ValueError(f"{what}: unknown {k} source {s!r}")
@@ -410,19 +472,23 @@ def _parse_cell(c: Any, frames: dict[str, SourceFrame]) -> CellRecord:
         if slope not in SLOPES:
             raise ValueError(f"{what}: unknown slope {slope!r}")
         hill = HillAttribute(cast(Slope, slope))
-    if (cls == HILL) != has_hill:
-        raise ValueError(f"{what}: the hill attribute goes with class hill, and only with it")
+    if (tile.terrain == HILL) != has_hill:
+        raise ValueError(f"{what}: the hill attribute goes with terrain hill, and only with it")
     if not isinstance(c["validated"], bool):
         raise ValueError(f"{what}: validated must be true or false")
-    evidence = tuple(_parse_evidence(e, what, frames) for e in _list(c, "evidence", what))
+    evidence = tuple(_parse_evidence(e, what, frames, schema) for e in _list(c, "evidence", what))
     seen = [e.frame_id for e in evidence]
     if len(set(seen)) != len(seen):
         raise ValueError(f"{what}: a frame gives evidence twice")
     return CellRecord(
         u=u,
         v=v,
-        cls=cls,
-        class_source=cast(Source, src["class"]),
+        terrain=tile.terrain,
+        flags=tile.flags,
+        ignore=tile.ignore,
+        terrain_source=cast(Source, src["terrain"]),
+        flags_source=cast(Source, src["flags"]),
+        ignore_source=cast(Source, src["ignore"]),
         hill=hill,
         hill_source=cast(Source, src["hill"]) if has_hill else None,
         notes=_str(c, "notes", what),
@@ -431,18 +497,51 @@ def _parse_cell(c: Any, frames: dict[str, SourceFrame]) -> CellRecord:
     )
 
 
-def _parse_evidence(e: Any, what: str, frames: dict[str, SourceFrame]) -> FrameEvidence:
+_AXES = {"terrain", "flags", "ignore"}
+
+
+def _cell_from_schema_1(c: Any) -> Any:
+    """A schema 1 cell (``class``, ``source.class``, string labels) as a schema 2 one, through
+    ``cell_labels.tile_of_class``. Anything malformed is passed on for `_parse_cell` to refuse."""
+    _obj(
+        c,
+        "cell",
+        {"u", "v", "class", "source", "notes", "validated", "evidence"},
+        frozenset({"hill"}),
+    )
+    cls = c["class"]
+    _check_member(cls, MAP_CLASSES, "class")
+    if not isinstance(c["source"], dict) or "class" not in c["source"]:
+        raise ValueError("cell: source must give the class source")
+    tile = tile_of_class(cls)
+    out = {k: c[k] for k in ("u", "v", "notes", "validated", "evidence")}
+    out.update(terrain=tile.terrain, flags=list(tile.flags), ignore=tile.ignore)
+    out["source"] = {a: c["source"]["class"] for a in _AXES}
+    if "hill" in c:
+        out["hill"] = c["hill"]
+        out["source"]["hill"] = c["source"].get("hill")
+    return out
+
+
+def _parse_evidence(
+    e: Any, what: str, frames: dict[str, SourceFrame], schema: int
+) -> FrameEvidence:
     _obj(e, f"{what} evidence", {"frame_id", "label", "detector", "confidence"})
     fid = _str(e, "frame_id", what)
     if fid not in frames:
         raise ValueError(f"{what}: evidence from frame {fid!r}, which the map does not list")
-    label = _str(e, "label", what, null=True)
-    det = _str(e, "detector", what, null=True)
-    conf = e["confidence"]
-    if label is not None:
-        _check_member(label, LABEL_CLASSES, "label")
+    raw = e["label"]
+    label: Tile | None = None
+    if raw is not None:
+        if schema == 1:
+            _check_member(_str(e, "label", what), LABEL_CLASSES, "label")
+            label = tile_of_class(raw)
+        else:
+            label = Tile.from_dict(raw, f"{what} label")
         if frames[fid].labels is None:
             raise ValueError(f"{what}: label from frame {fid!r}, which has no label file")
+    det = _str(e, "detector", what, null=True)
+    conf = e["confidence"]
     if det is not None:
         _check_member(det, DETECTOR_LABELS, "detector label")
         if not frames[fid].detected:
@@ -461,27 +560,43 @@ def _parse_evidence(e: Any, what: str, frames: dict[str, SourceFrame]) -> FrameE
 # -- merging -----------------------------------------------------------------------------------
 
 
-def _unanimous(values: Iterable[str]) -> str | None:
+def _unanimous(values: Iterable[Any]) -> Any | None:
     s = set(values)
     return next(iter(s)) if len(s) == 1 else None
 
 
-def _derived_class(evidence: Sequence[FrameEvidence]) -> tuple[str, Source]:
-    """Steps 3 and 4 of the module docstring: the class from the labels, else the detector."""
+def _detected_tile(evidence: Sequence[FrameEvidence]) -> Tile | None:
+    """The tile every known detector label of the frames stands for, None if none or they differ."""
+    claims = [detected_tile(e.detector) for e in evidence if e.detector not in (None, UNKNOWN)]
+    return _unanimous(c for c in claims if c is not None)
+
+
+def _derived_tile(evidence: Sequence[FrameEvidence]) -> tuple[Tile, Source]:
+    """Steps 3 and 4 of the module docstring: the tile from the labels, else the detector."""
     labels = [e.label for e in evidence if e.label is not None]
-    claims = [e.detector for e in evidence if e.detector not in (None, UNKNOWN)]
-    detected = _unanimous(c for c in claims if c is not None)
+    detected = _detected_tile(evidence)
     if labels:
         label = _unanimous(labels)
         if label is None:
-            return UNKNOWN, "human"
+            return BLANK, "human"
         return label, "both" if detected == label else "human"
-    return detected or UNKNOWN, "detector"
+    return detected or BLANK, "detector"
 
 
-def _is_map_edit(rec: CellRecord) -> bool:
-    """A human class that its own evidence would not give: a person edited the map."""
-    return rec.class_source != "detector" and _derived_class(rec.evidence)[0] != rec.cls
+def _edited_axes(rec: CellRecord) -> set[str]:
+    """The axes a person set on the map: a non-detector source whose value its own evidence
+    would not give."""
+    derived, _ = _derived_tile(rec.evidence)
+    sources = {
+        "terrain": rec.terrain_source,
+        "flags": rec.flags_source,
+        "ignore": rec.ignore_source,
+    }
+    return {
+        a
+        for a, src in sources.items()
+        if src != "detector" and getattr(rec, a) != getattr(derived, a)
+    }
 
 
 def _label_slope(slopes: Mapping[str, Mapping[Cell, str]] | None, key: Cell) -> str | None:
@@ -519,7 +634,7 @@ def _detector_ref(detections: Mapping[str, CellClassification]) -> DetectorRef |
 def merge_board_map(
     profile: str,
     frames: Sequence[SourceFrame],
-    labels: Mapping[str, Mapping[Cell, str]],
+    labels: Mapping[str, Mapping[Cell, Tile]],
     detections: Mapping[str, CellClassification],
     existing: BoardMap | None = None,
     slopes: Mapping[str, Mapping[Cell, str]] | None = None,
@@ -548,8 +663,6 @@ def merge_board_map(
         lab = labels.get(fid, {})
         det = {} if fid not in detections else {(o.u, o.v): o for o in detections[fid].observations}
         for key in sorted(set(lab) | set(det)):
-            if key in lab:
-                _check_member(lab[key], LABEL_CLASSES, "label")
             o = det.get(key)
             evidence.setdefault(key, []).append(
                 FrameEvidence(
@@ -565,19 +678,36 @@ def merge_board_map(
     for key in sorted(set(evidence) | set(old)):
         ev = tuple(evidence.get(key, ()))
         prev = old.get(key)
-        cls, source = _derived_class(ev)
-        rec = CellRecord(key[0], key[1], cls, source, evidence=ev)
+        tile, source = _derived_tile(ev)
+        rec = CellRecord(
+            key[0],
+            key[1],
+            tile.terrain,
+            tile.flags,
+            tile.ignore,
+            source,
+            source,
+            source,
+            evidence=ev,
+        )
         if prev is not None:
             rec = replace(rec, hill=prev.hill, hill_source=prev.hill_source, notes=prev.notes)
             if prev.validated:
-                rec = replace(rec, cls=prev.cls, class_source=prev.class_source, validated=True)
-            elif _is_map_edit(prev):
-                claims = {e.detector for e in ev if e.detector not in (None, UNKNOWN)}
-                kept: Source = "both" if claims == {prev.cls} else "human"
-                rec = replace(rec, cls=prev.cls, class_source=kept)
-            if rec.cls != HILL:  # a hill attribute only stays with a hill
+                rec = replace(
+                    rec,
+                    terrain=prev.terrain,
+                    flags=prev.flags,
+                    ignore=prev.ignore,
+                    terrain_source=prev.terrain_source,
+                    flags_source=prev.flags_source,
+                    ignore_source=prev.ignore_source,
+                    validated=True,
+                )
+            else:
+                rec = _keep_edits(rec, prev, _detected_tile(ev))
+            if rec.terrain != HILL:  # a hill attribute only stays with a hill
                 rec = replace(rec, hill=None, hill_source=None)
-        if rec.cls == HILL:
+        if rec.terrain == HILL:
             rec = _with_label_slope(rec, prev, _label_slope(slopes, key))
         cells.append(rec)
     return BoardMap(
@@ -586,6 +716,17 @@ def merge_board_map(
         cells=tuple(cells),
         detector=_detector_ref(detections),
     )
+
+
+def _keep_edits(rec: CellRecord, prev: CellRecord, detected: Tile | None) -> CellRecord:
+    """``rec`` with each axis a person set on ``prev`` kept; its source is ``both`` when the
+    detector's tile has that value too."""
+    for axis in sorted(_edited_axes(prev)):
+        value = getattr(prev, axis)
+        same = detected is not None and getattr(detected, axis) == value
+        source: Source = "both" if same else "human"
+        rec = replace(rec, **{axis: value, f"{axis}_source": source})
+    return rec
 
 
 def conflicting_cells(
@@ -603,8 +744,13 @@ def merge_summary(board: BoardMap) -> dict[str, Any]:
         for k in c.conflicts():
             conflicts[k] += 1
     classes: dict[str, int] = {}
+    terrains: dict[str, int] = {}
+    flags: dict[str, int] = {}
     for c in board.cells:
-        classes[c.cls] = classes.get(c.cls, 0) + 1
+        classes[c.appearance] = classes.get(c.appearance, 0) + 1
+        terrains[c.terrain] = terrains.get(c.terrain, 0) + 1
+        for f in c.flags:
+            flags[f] = flags.get(f, 0) + 1
     return {
         "cells": len(board.cells),
         "frames": len(board.frames),
@@ -615,7 +761,12 @@ def merge_summary(board: BoardMap) -> dict[str, Any]:
         "conflicting_cells": sum(1 for c in board.cells if c.conflicts()),
         "conflicts": conflicts,
         "validated": sum(1 for c in board.cells if c.validated),
-        "classes": dict(sorted(classes.items())),
+        "terrains": dict(sorted(terrains.items())),
+        "flags": dict(sorted(flags.items())),
+        "ignored": sum(1 for c in board.cells if c.ignore),
+        "classes": dict(
+            sorted(classes.items())
+        ),  # the cells-1 appearance view (`CellRecord.appearance`)
     }
 
 
@@ -689,7 +840,7 @@ def build_board_map(
         )
         for fid in chosen
     ]
-    labels = {fid: {(c.u, c.v): c.cls for c in lf.cells} for fid, lf in by_frame.items()}
+    labels = {fid: {(c.u, c.v): c.tile for c in lf.cells} for fid, lf in by_frame.items()}
     slopes = {
         fid: {(c.u, c.v): c.slope for c in lf.cells if c.slope is not None}
         for fid, lf in by_frame.items()

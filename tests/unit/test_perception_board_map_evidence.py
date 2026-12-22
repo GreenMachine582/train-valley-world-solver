@@ -21,8 +21,8 @@ from tvw_solver.perception.board_map import (
     conflicting_cells,
     merge_summary,
 )
-from tvw_solver.perception.cell_labels import LabelFile, load_labels
-from tvw_solver.perception.cells import UNKNOWN, CellClassifierConfig, candidate_cells
+from tvw_solver.perception.cell_labels import LabelFile, Tile, detected_tile, load_labels
+from tvw_solver.perception.cells import CellClassifierConfig, candidate_cells
 
 ROOT = Path(__file__).resolve().parents[2]
 EXP = ROOT / "experiments" / "evidence" / "exp-007"
@@ -87,25 +87,25 @@ def test_every_candidate_and_labelled_cell_is_in_the_map() -> None:
     )
 
 
-def test_the_labels_alone_agree_except_for_one_cell() -> None:
+def test_the_labels_alone_agree() -> None:
     board = _labels_only()
     s = merge_summary(board)
     assert s["cells"] == 546 and s["labelled_cells"] == 546
     assert s["cells_in_several_frames"] == 428
-    assert s["conflicts"] == {"labels": 1, "detector": 0, "label-detector": 0}
-    (cell,) = conflicting_cells(board)
-    assert (cell.u, cell.v, cell.cls) == (23, 5, UNKNOWN)
-    assert {(e.frame_id, e.label) for e in cell.evidence} == {
-        ("zoom-ladder-009", "other"),
-        ("zoom-ladder-013", "dark-terrain"),
-    }
+    # Schema 1 had one label conflict, (23, 5): other in one frame, dark-terrain in another. Both
+    # load as unknown terrain (for review), so the tiles agree.
+    assert s["conflicts"] == {"labels": 0, "detector": 0, "label-detector": 0}
+    assert conflicting_cells(board) == []
+    cell = board.get(23, 5)
+    assert cell is not None and cell.tile == Tile() and len(cell.evidence) == 2
+    assert {e.frame_id for e in cell.evidence} == {"zoom-ladder-009", "zoom-ladder-013"}
 
 
 def test_merging_reports_agreement_and_conflicts() -> None:
     s = merge_summary(_map())
     assert s["cells"] >= 5000 and s["labelled_cells"] == 546
     assert s["detected_cells"] == s["cells"]
-    assert s["conflicts"]["labels"] == 1
+    assert s["conflicts"]["labels"] == 0
     # EXP-007: 487 agreeing cells, 68 conflicting (35 detector, 38 label-detector).
     assert s["agreeing_cells"] >= 487 - 15
     assert s["conflicting_cells"] <= 68 + 15
@@ -119,11 +119,11 @@ def test_human_labels_take_precedence() -> None:
     for c in _map().cells:
         labels = set(c.labels)
         if len(labels) == 1:
-            assert c.cls == next(iter(labels)) and c.class_source in ("human", "both")
-            claims = set(c.detector_claims)
-            assert (c.class_source == "both") == (claims == labels)
+            assert c.tile == next(iter(labels)) and c.terrain_source in ("human", "both")
+            claims = {detected_tile(d) for d in c.detector_claims}
+            assert (c.terrain_source == "both") == (claims == labels)
         elif not labels:
-            assert c.class_source == "detector"
+            assert c.terrain_source == "detector"
 
 
 def test_the_map_round_trips(tmp_path: Path) -> None:
@@ -137,15 +137,17 @@ def test_the_map_round_trips(tmp_path: Path) -> None:
 def test_rebuilding_keeps_validated_cells_and_edits() -> None:
     board = _map()
     conflict = conflicting_cells(board, ["label-detector"])[0]
-    detector_only = next(c for c in board.cells if not c.labels and c.cls == "dark-terrain")
-    edited = board.edit(conflict.u, conflict.v, cls="object", validated=True)
-    edited = edited.edit(detector_only.u, detector_only.v, cls="hill", notes="owner: a hill")
+    detector_only = next(
+        c for c in board.cells if not c.labels and set(c.detector_claims) == {"dark-terrain"}
+    )
+    edited = board.edit(conflict.u, conflict.v, ignore=True, validated=True)
+    edited = edited.edit(detector_only.u, detector_only.v, terrain="hill", notes="owner: a hill")
     again = build_board_map(ROOT, PROFILE, _labels(), existing=edited)
     v = again.get(conflict.u, conflict.v)
     h = again.get(detector_only.u, detector_only.v)
-    assert v is not None and (v.cls, v.validated) == ("object", True)
+    assert v is not None and (v.ignore, v.validated) == (True, True)
     assert v.evidence == conflict.evidence  # the evidence is rebuilt, the same
-    assert h is not None and (h.cls, h.notes) == ("hill", "owner: a hill")
+    assert h is not None and (h.terrain, h.notes) == ("hill", "owner: a hill")
     assert h.hill is not None and h.hill.slope == "unknown"
     untouched = [c for c in again.cells if (c.u, c.v) not in {(v.u, v.v), (h.u, h.v)}]
     assert untouched == [c for c in board.cells if (c.u, c.v) not in {(v.u, v.v), (h.u, h.v)}]

@@ -23,8 +23,12 @@ pytest.importorskip("httpx")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from tvw_solver import detect_cli  # noqa: E402
-from tvw_solver.perception.board_map import BoardMap, conflicting_cells  # noqa: E402
-from tvw_solver.perception.cell_labels import load_labels  # noqa: E402
+from tvw_solver.perception.board_map import (  # noqa: E402
+    BoardMap,
+    conflicting_cells,
+    label_agrees,
+)
+from tvw_solver.perception.cell_labels import Tile, load_labels  # noqa: E402
 from tvw_solver.studio import routes_data  # noqa: E402
 from tvw_solver.studio.app import create_app  # noqa: E402
 from tvw_solver.studio.workspace import sha256_of  # noqa: E402
@@ -85,6 +89,8 @@ def test_defaults_list_every_config_field(read_client: TestClient) -> None:
     assert d["classes"][0] == "plain-ground"
     assert d["label_classes"] == [*d["classes"], "hill", "other"]
     assert d["map_classes"] == [*d["classes"], "hill", "other", "unknown"]
+    assert d["terrains"] == ["ground", "hill", "cliff", "water", "unknown"]
+    assert d["flags"] == ["locked", "blocked"]
     assert d["unknown"] == "unknown"
     assert d["slopes"] == ["unknown", "u+", "u-", "v+", "v-"]
 
@@ -319,9 +325,16 @@ def test_labels_list_and_read(read_client: TestClient) -> None:
     assert info["frame_id"] == FRAME and info["split"] == "test" and info["cell_count"] == 335
     r = read_client.get("/api/labels/file", params={"path": f"{LABELS}/{FRAME}.json"}).json()
     assert r["file_hash"].startswith("sha256:")
-    assert r["document"]["kind"] == "tvw-cell-labels" and r["document"]["schema"] == 1
-    assert r["document"]["cells"][0].keys() == {"u", "v", "class", "slope"}
+    # the committed file is schema 1; it is served through the mapping, as schema 2
+    assert r["document"]["kind"] == "tvw-cell-labels" and r["document"]["schema"] == 2
+    assert r["document"]["cells"][0].keys() == {"u", "v", "terrain", "slope", "flags", "ignore"}
     assert r["document"]["cells"][0]["slope"] is None
+    on_disk = {(c.u, c.v): c for c in load_labels(REPO / LABELS / f"{FRAME}.json").cells}
+    for c in r["document"]["cells"]:
+        want = on_disk[(c["u"], c["v"])]
+        assert (c["terrain"], tuple(c["flags"]), c["ignore"]) == (
+            want.terrain, want.flags, want.ignore,
+        )  # fmt: skip
     _err(read_client.get("/api/labels/file", params={"path": PROFILE}), 422, "invalid-document")
     _err(
         read_client.get("/api/labels/file", params={"path": f"{LABELS}/no.json"}), 404, "not-found"
@@ -335,8 +348,8 @@ def test_saved_labels_load_and_pass_cells_eval(
     read = client.get("/api/labels/file", params={"path": rel}).json()
     doc = read["document"]
     old = next(c for c in doc["cells"] if (c["u"], c["v"]) == (3, 12))
-    old["class"] = "red-tile"
-    doc["cells"].append({"u": 100, "v": 100, "class": "other"})
+    old.update(terrain="unknown", flags=["blocked"])
+    doc["cells"].append({"u": 100, "v": 100, "terrain": "unknown", "flags": []})
     r = client.put(
         "/api/labels/file", json={"path": rel, "document": doc, "expected_hash": read["file_hash"]}
     )
@@ -347,7 +360,8 @@ def test_saved_labels_load_and_pass_cells_eval(
     assert lf.review == "human-reviewed"
     assert lf.date == routes_data.today()
     assert lf.labeller == routes_data.LABELLER  # the client did not change the agent's labeller
-    assert {(c.u, c.v): c.cls for c in lf.cells}[(3, 12)] == "red-tile"
+    assert {(c.u, c.v): c.tile for c in lf.cells}[(3, 12)] == Tile("unknown", ("blocked",))
+    assert json.loads((root / rel).read_text(encoding="utf-8"))["schema"] == 2  # always schema 2
     again = client.get("/api/labels/file", params={"path": rel}).json()
     assert again["file_hash"] == r.json()["file_hash"]
     assert again["document"]["review"] == "human-reviewed"
@@ -428,7 +442,7 @@ def test_label_put_conflicts_and_new_files(client: TestClient) -> None:
     first = client.put("/api/labels/file", json={"path": new, "document": doc})
     assert first.status_code == 200
     _err(client.put("/api/labels/file", json={"path": new, "document": doc}), 409, "conflict")
-    changed = {**doc, "cells": [{**doc["cells"][0], "class": "other"}, *doc["cells"][1:]]}
+    changed = {**doc, "cells": [{**doc["cells"][0], "terrain": "water"}, *doc["cells"][1:]]}
     second = client.put(
         "/api/labels/file",
         json={"path": new, "document": changed, "expected_hash": first.json()["file_hash"]},
@@ -458,10 +472,17 @@ def test_label_put_refuses_bad_documents(root: Path, client: TestClient) -> None
 
     base = read["document"]
     _err(
-        put({**base, "cells": [*base["cells"], {"u": 1, "v": 1, "class": "swamp"}]}),
+        put({**base, "cells": [*base["cells"], {"u": 1, "v": 1, "terrain": "swamp"}]}),
         422,
         "invalid-document",
     )
+    _err(
+        put({**base, "cells": [*base["cells"], {"u": 1, "v": 1, "terrain": "ground",
+                                                "flags": ["haunted"]}]}),
+        422,
+        "invalid-document",
+    )  # fmt: skip
+    assert put({**base, "schema": 1}).status_code == 422  # writes are schema 2 only
     _err(put({**base, "cells": [*base["cells"], base["cells"][0]]}), 422, "invalid-document")
     _err(put({**base, "content_hash": "sha256:0"}), 422, "invalid-document")
     _err(
@@ -491,15 +512,20 @@ def test_hill_labels_save_load_and_reach_the_board_map(root: Path, client: TestC
     rel = f"{LABELS}/{FRAME}.json"
     read = client.get("/api/labels/file", params={"path": rel}).json()
     doc = read["document"]
-    doc["cells"][0].update({"class": "hill", "slope": "u+"})
-    doc["cells"][1].update({"class": "hill"})
+    doc["cells"][0].update({"terrain": "hill", "slope": "u+", "flags": ["blocked"]})
+    doc["cells"][1].update({"terrain": "hill", "flags": [], "ignore": False})
     u, v = doc["cells"][0]["u"], doc["cells"][0]["v"]
     put = client.put(
         "/api/labels/file", json={"path": rel, "document": doc, "expected_hash": read["file_hash"]}
     )
     assert put.status_code == 200, put.text
     lf = load_labels(root / rel)
-    assert lf.cells[0].cls == "hill" and lf.cells[0].slope == "u+" and lf.cells[1].slope is None
+    assert (lf.cells[0].terrain, lf.cells[0].slope, lf.cells[0].flags) == (
+        "hill",
+        "u+",
+        ("blocked",),
+    )
+    assert lf.cells[1].terrain == "hill" and lf.cells[1].slope is None
     back = client.get("/api/labels/file", params={"path": rel}).json()["document"]["cells"]
     assert back[0]["slope"] == "u+" and back[2].get("slope") is None
     # a slope on a cell that is not a hill is refused
@@ -516,15 +542,17 @@ def test_hill_labels_save_load_and_reach_the_board_map(root: Path, client: TestC
     )
     built = _build(client, detect=False, label_files=[rel])
     cell = next(c for c in built["document"]["cells"] if (c["u"], c["v"]) == (u, v))
-    assert cell["class"] == "hill" and cell["hill"] == {"slope": "u+"}
-    assert cell["source"] == {"class": "human", "hill": "human"}
+    assert (cell["terrain"], cell["flags"], cell["hill"]) == ("hill", ["blocked"], {"slope": "u+"})
+    assert cell["source"] == {
+        "terrain": "human", "flags": "human", "ignore": "human", "hill": "human",
+    }  # fmt: skip
     other = next(c for c in built["document"]["cells"] if c["hill"] and (c["u"], c["v"]) != (u, v))
     assert other["hill"] == {"slope": "unknown"}
     # evaluation counts hill cells as labelled cells of their own row
     ev = client.post("/api/eval", json={"label_files": [rel], "split": None}).json()
     assert ev["classes"][-2:] == ["hill", "other"]
     row = ev["confusion"][ev["classes"].index("hill")]
-    assert sum(row) == 2 and "recall" in next(s for s in ev["per_class"] if s["class"] == "hill")
+    assert sum(row) == 1 and "recall" in next(s for s in ev["per_class"] if s["class"] == "hill")
 
 
 # -- evaluation -----------------------------------------------------------------------------
@@ -565,6 +593,17 @@ def test_eval_matches_cells_eval(
             assert round(score["precision"], 4) == want["precision"]
             assert round(score["recall"], 4) == want["recall"]
     assert set(api["per_frame"]) == set(cli["per_frame"])
+    # the tile view is the CLI's `tiles`
+    assert [a["axis"] for a in api["axes"]] == list(cli["tiles"]["overall"]["axes"])
+    for a in api["axes"]:
+        want = cli["tiles"]["overall"]["axes"][a["axis"]]
+        assert (a["support"], a["predicted"], a["tp"]) == (
+            want["support"], want["predicted"], want["tp"],
+        )  # fmt: skip
+        assert (a["precision"] is None) == (want["precision"] is None)
+        if want["precision"] is not None:
+            assert round(a["precision"], 4) == want["precision"]
+    assert set(api["per_frame_axes"]) == set(cli["tiles"]["per_frame"])
     wrong = [(m["truth"], m["predicted"]) for m in api["mistakes"]]
     assert all(t != p for t, p in wrong)
     m = api["mistakes"][0] if api["mistakes"] else None
@@ -611,7 +650,7 @@ def _build(client: TestClient, **extra: Any) -> dict[str, Any]:
 def test_board_map_build_put_get_round_trip(root: Path, client: TestClient) -> None:
     built = _build(client)
     doc = built["document"]
-    assert doc["kind"] == "tvw-board-map" and doc["schema"] == 1 and doc["profile"] == PROFILE
+    assert doc["kind"] == "tvw-board-map" and doc["schema"] == 2 and doc["profile"] == PROFILE
     assert doc["detector"]["detector_version"] == "cells-1"
     assert len(doc["frames"]) == 8 and sum(f["detected"] for f in doc["frames"]) == 8
     assert sum(1 for f in doc["frames"] if f["labels"]) == 3
@@ -662,15 +701,16 @@ def test_board_map_edit_validate_and_keep_through_a_rebuild(root: Path, client: 
         json={
             "document": built["document"],
             "edits": [
-                {"u": u, "v": v, "class": "hill"},
+                {"u": u, "v": v, "terrain": "hill"},
                 {"u": u, "v": v, "slope": "u+", "notes": "rises to +u", "validated": True},
             ],
         },
     )
     assert edited.status_code == 200, edited.text
     e = next(c for c in edited.json()["document"]["cells"] if (c["u"], c["v"]) == (u, v))
-    assert e["class"] == "hill" and e["hill"] == {"slope": "u+"}
-    assert e["source"] == {"class": "human", "hill": "human"}
+    assert e["terrain"] == "hill" and e["hill"] == {"slope": "u+"}
+    assert e["source"]["terrain"] == "human" and e["source"]["hill"] == "human"
+    assert e["source"]["flags"] == cell["source"]["flags"]  # untouched axes keep their source
     assert e["validated"] and e["notes"] == "rises to +u"
     assert edited.json()["summary"]["validated"] == 1
 
@@ -679,7 +719,17 @@ def test_board_map_edit_validate_and_keep_through_a_rebuild(root: Path, client: 
     assert put.status_code == 200
     rebuilt = _build(client, detect=False, base=rel)
     kept = next(c for c in rebuilt["document"]["cells"] if (c["u"], c["v"]) == (u, v))
-    assert kept["class"] == "hill" and kept["validated"] and kept["hill"] == {"slope": "u+"}
+    assert kept["terrain"] == "hill" and kept["validated"] and kept["hill"] == {"slope": "u+"}
+    # flags and ignore are edited on their own
+    flagged = client.post(
+        "/api/board-map/edit",
+        json={"document": built["document"], "edits": [
+            {"u": u, "v": v, "flags": ["locked", "blocked"], "ignore": True}]},
+    ).json()["document"]["cells"][0]  # fmt: skip
+    assert (flagged["terrain"], flagged["flags"], flagged["ignore"]) == (
+        cell["terrain"], ["locked", "blocked"], True,
+    )  # fmt: skip
+    assert flagged["source"]["flags"] == flagged["source"]["ignore"] == "human"
 
 
 def test_board_map_errors(root: Path, client: TestClient) -> None:
@@ -689,14 +739,14 @@ def test_board_map_errors(root: Path, client: TestClient) -> None:
     _err(client.get("/api/board-map", params={"path": rel}), 404, "not-found")
     _err(client.get("/api/board-map", params={"path": PROFILE}), 422, "invalid-document")
     bad_class = json.loads(json.dumps(doc))
-    bad_class["cells"][0]["class"] = "swamp"
+    bad_class["cells"][0]["terrain"] = "swamp"
     _err(
         client.put("/api/board-map", json={"path": rel, "document": bad_class}),
         422,
         "invalid-document",
     )
     hill_without_attribute = json.loads(json.dumps(doc))
-    hill_without_attribute["cells"][0]["class"] = "hill"
+    hill_without_attribute["cells"][0]["terrain"] = "hill"
     _err(
         client.put("/api/board-map", json={"path": rel, "document": hill_without_attribute}),
         422,
@@ -779,10 +829,8 @@ def test_board_map_cell_view_across_frames(read_client: TestClient) -> None:
     assert FRAME in ids and len(ids) == len(set(ids))
     mine = next(f for f in view["frames"] if f["frame_id"] == FRAME)
     assert mine["label"] is not None and mine["detector"] is not None
-    assert mine["agrees"] == (
-        mine["label"] == mine["detector"]
-        or (mine["label"] == "other" and mine["detector"] == "unknown")
-    )
+    assert set(mine["label"]) == {"terrain", "flags", "ignore"}
+    assert mine["agrees"] == label_agrees(Tile.from_dict(mine["label"]), mine["detector"])
     for fid, url in view["crop_urls"].items():
         assert fid in ids
         crop = read_client.get(url)

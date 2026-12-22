@@ -1,10 +1,10 @@
 """Request and response models of the studio API (docs/studio-api.md is the contract).
 
 Plain pydantic models, no perception imports. They mirror the existing file formats:
-``tvw-cell-labels`` schema 1 (perception/cell_labels.py), the ``tvw-board-calibration`` profile
+``tvw-cell-labels`` schema 2 (perception/cell_labels.py), the ``tvw-board-calibration`` profile
 (perception/calibration.py), `CellObservation` and the three config dataclasses.
 
-The board map models follow ``tvw-board-map`` schema 1 as ``perception/board_map.py`` writes it
+The board map models follow ``tvw-board-map`` schema 2 as ``perception/board_map.py`` writes it
 (that module is the source of truth for the file format).
 
 All paths are strings relative to the studio root; the API rejects any that escape it.
@@ -66,8 +66,11 @@ class Defaults(_Model):
 
     configs: ConfigSet  # the defaults, every field present
     classes: list[str]  # cells.CLASSES, the detector's classes
-    label_classes: list[str]  # cell_labels.LABEL_CLASSES: the classes plus ``other``
-    map_classes: list[str]  # board_map.MAP_CLASSES: the classes, ``hill``, ``other``, ``unknown``
+    terrains: list[str]  # cell_labels.TERRAINS
+    flags: list[str]  # cell_labels.FLAGS
+    label_classes: list[str]  # the cells-1 appearance view of a label (the schema 1 classes plus
+    # ``hill`` and ``other``), which the v1 label UI still paints with
+    map_classes: list[str]  # the same view for the board map: adds ``unknown`` for a blank cell
     unknown: str  # cells.UNKNOWN
     slopes: list[Slope]
 
@@ -153,21 +156,24 @@ class DetectResponse(_Model):
     provenance: dict[str, Any]  # CellProvenance: detector_version, model_id, config, ...
 
 
-# -- labels (tvw-cell-labels schema 1) ------------------------------------------------------
+# -- labels (tvw-cell-labels schema 2) ------------------------------------------------------
 
 
 class LabelCell(_Model):
     u: int
     v: int
-    cls: str = Field(alias="class")  # one of label_classes
-    slope: Slope | None = None  # only for class ``hill``: the board direction it rises towards
+    terrain: str  # one of Defaults.terrains
+    slope: Slope | None = None  # only for terrain ``hill``: the board direction it rises towards
+    flags: list[str] = Field(default_factory=list)  # a subset of Defaults.flags
+    ignore: bool = False  # hidden by a building or an icon
 
 
 class LabelDocument(_Model):
-    """A ``tvw-cell-labels`` schema 1 file, field for field."""
+    """A ``tvw-cell-labels`` schema 2 file, field for field. Schema 1 files are read through the
+    mapping and returned as schema 2; writes are schema 2 only."""
 
     kind: Literal["tvw-cell-labels"] = "tvw-cell-labels"
-    schema_version: Literal[1] = Field(default=1, alias="schema")
+    schema_version: Literal[2] = Field(default=2, alias="schema")
     frame_id: str
     image: RepoPath
     content_hash: str
@@ -217,18 +223,27 @@ class WriteResult(_Model):
     file_hash: str
 
 
-# -- board map (tvw-board-map schema 1, perception/board_map.py) ------------------------------
+# -- board map (tvw-board-map schema 2, perception/board_map.py) ------------------------------
 
-MapClass = str  # one of Defaults.map_classes: a detector class, ``hill``, ``other`` or ``unknown``
 ConflictKind = Literal["labels", "detector", "label-detector"]
+
+
+class LabelTile(_Model):
+    """A label as the board map keeps it: terrain, flags and ignore (no slope)."""
+
+    terrain: str
+    flags: list[str] = Field(default_factory=list)
+    ignore: bool = False
 
 
 class FrameEvidence(_Model):
     """What one source frame says about one cell (`board_map.FrameEvidence`)."""
 
     frame_id: str
-    label: str | None = None  # the frame's label file entry for the cell, null if unlabelled
-    detector: str | None = None  # the detector's label (a class or ``unknown``), null if not run
+    label: LabelTile | None = None  # the frame's label file entry for the cell, null if
+    # unlabelled
+    detector: str | None = None  # the detector's cells-1 label (a class or ``unknown``), null if
+    # not run
     confidence: float | None = None  # with ``detector``: both set or both null
 
 
@@ -240,17 +255,22 @@ class HillAttribute(_Model):
 
 
 class CellSources(_Model):
-    """Where each field of a cell came from: ``class`` always, ``hill`` with a hill attribute."""
+    """Where each field of a cell came from: the three axes always, ``hill`` with a hill
+    attribute."""
 
-    cls: Source = Field(alias="class")
+    terrain: Source
+    flags: Source
+    ignore: Source
     hill: Source | None = None
 
 
 class BoardMapCell(_Model):
     u: int
     v: int
-    cls: MapClass = Field(alias="class")
-    hill: HillAttribute | None = None  # present exactly when the class is ``hill``
+    terrain: str
+    flags: list[str] = Field(default_factory=list)
+    ignore: bool = False
+    hill: HillAttribute | None = None  # present exactly when the terrain is ``hill``
     source: CellSources
     notes: str = ""
     validated: bool = False
@@ -274,11 +294,12 @@ class DetectorRef(_Model):
 
 
 class BoardMapDocument(_Model):
-    """A ``tvw-board-map`` schema 1 file, field for field. A cell's ``hill`` is null (the file
-    omits it) unless its class is ``hill``."""
+    """A ``tvw-board-map`` schema 2 file, field for field. A cell's ``hill`` is null (the file
+    omits it) unless its terrain is ``hill``. Schema 1 maps are read through the mapping and
+    returned as schema 2; writes are schema 2 only."""
 
     kind: Literal["tvw-board-map"] = "tvw-board-map"
-    schema_version: Literal[1] = Field(default=1, alias="schema")
+    schema_version: Literal[2] = Field(default=2, alias="schema")
     solver_version: str
     profile: RepoPath  # the calibration profile the (u, v) are in
     detector: DetectorRef | None = None  # null when no frame was run through the classifier
@@ -289,7 +310,7 @@ class BoardMapDocument(_Model):
 class CellConflicts(_Model):
     """A cell whose frames disagree (`board_map.CellRecord.conflicts`). ``labels``: the frames'
     labels differ. ``detector``: the detector's known labels differ between frames.
-    ``label-detector``: a known detector label differs from a label."""
+    ``label-detector``: a known detector label is not a label's tile."""
 
     u: int
     v: int
@@ -330,7 +351,9 @@ class CellEdit(_Model):
 
     u: int
     v: int
-    cls: MapClass | None = Field(default=None, alias="class")
+    terrain: str | None = None
+    flags: list[str] | None = None
+    ignore: bool | None = None
     slope: Slope | None = None  # needs the cell to be a hill
     notes: str | None = None
     validated: bool | None = None
@@ -470,6 +493,20 @@ class Mistake(_Model):
     confidence: float
 
 
+class AxisScore(_Model):
+    """One tile axis (``terrain:ground``, ``flag:locked``, ``ignore``, ...) scored one against
+    the rest (`cell_labels.AxisEvaluation`). Precision and recall are null for an axis the
+    detector has no class for (hill, cliff, water) or that nothing was predicted or labelled
+    on."""
+
+    axis: str
+    support: int  # labelled cells positive on the axis
+    predicted: int  # cells the detector claims the axis for
+    tp: int
+    precision: float | None = None
+    recall: float | None = None
+
+
 class EvalResult(_Model):
     classes: list[str]  # the truth axis of ``confusion``: every label class, ``other`` last
     per_class: list[ClassScore]
@@ -479,4 +516,6 @@ class EvalResult(_Model):
     unknown_rate: float
     cell_count: int
     per_frame: dict[str, list[ClassScore]]  # by frame id
+    axes: list[AxisScore]  # the same cells on the tile axes: terrain, flags, ignore
+    per_frame_axes: dict[str, list[AxisScore]]  # by frame id
     mistakes: list[Mistake]  # every cell where truth != predicted; the UI filters by matrix entry

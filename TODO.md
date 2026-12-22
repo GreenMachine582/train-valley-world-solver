@@ -39,6 +39,11 @@ Done when repeated captures produce stable geometry, a static level can be repre
 Done when the owner can label cells, see one board cell across every frame that shows it, mark the board map validated, and tune detector configs from a local web GUI.
 
 - [ ] **(any)** Close the studio gaps found while building it
+- [ ] **(any)** Toggle the studio overlay to see the raw frame
+- [ ] **(any)** Measure how terrain shifts the game's grid on screen (EXP-008)
+- [ ] **(any)** Label tiles by terrain and flags instead of appearance
+- [ ] **(any)** Give each cell its own screen polygon from terrain height
+- [ ] **(any)** Label terrain and flags in the studio
 - [ ] **(you)** Label and validate the EXP-007 frames in the studio
 - [ ] **(you)** Try a CV node editor as a scratchpad for filters
 

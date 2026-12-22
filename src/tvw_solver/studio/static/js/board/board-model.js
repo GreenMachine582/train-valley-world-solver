@@ -1,6 +1,7 @@
 // The board map as the view uses it: cells by key, conflicts, filters and board (u, v) geometry. No DOM.
 
 import { cellKey } from "../keys.js";
+import { classOfTile } from "../tiles-compat.js";
 
 /** Screen units per board unit: +u is down-right and +v up-right, so a cell is a diamond. */
 export const UNIT = 44;
@@ -36,7 +37,7 @@ export function mapCells(document, conflicts) {
     u: c.u,
     v: c.v,
     key: cellKey(c.u, c.v),
-    cls: c.class,
+    cls: classOfTile(c, "unknown"),
     slope: c.hill ? c.hill.slope : null,
     validated: !!c.validated,
     notes: c.notes ?? "",

@@ -17,12 +17,16 @@ from tvw_solver import __version__
 from tvw_solver.perception.board_map import MAP_CLASSES, SLOPES
 from tvw_solver.perception.calibration import CalibrationConfig, FrameCalibration
 from tvw_solver.perception.cell_labels import (
+    FLAGS,
     LABEL_CLASSES,
     NOT_DETECTED,
+    TERRAINS,
+    AxisEvaluation,
     Evaluation,
     LabelFile,
     decide_labelled,
     evaluate,
+    evaluate_axes,
     labelled_features,
     load_labels,
     parse_labels,
@@ -39,6 +43,7 @@ from tvw_solver.perception.models import GridDetectionConfig
 from tvw_solver.perception.overlay import render_cell_crop
 from tvw_solver.studio.errors import StudioError, document_errors
 from tvw_solver.studio.models import (
+    AxisScore,
     CellPolygon,
     ClassScore,
     ConfigSet,
@@ -121,6 +126,10 @@ def _score(cls: str, ev: Evaluation) -> ClassScore:
     )
 
 
+def _axis_scores(ev: AxisEvaluation) -> list[AxisScore]:
+    return [AxisScore(axis=a, **v) for a, v in ev.to_dict()["axes"].items()]
+
+
 def build_router(ws: Workspace) -> APIRouter:
     router = APIRouter(prefix="/api")
 
@@ -133,6 +142,8 @@ def build_router(ws: Workspace) -> APIRouter:
         return Defaults(
             configs=config_defaults(),
             classes=list(CLASSES),
+            terrains=list(TERRAINS),
+            flags=list(FLAGS),
             label_classes=list(LABEL_CLASSES),
             map_classes=list(MAP_CLASSES),
             unknown=UNKNOWN,
@@ -333,6 +344,13 @@ def build_router(ws: Workspace) -> APIRouter:
             )
             for d in data
         }
+        axes = evaluate_axes((r.cell, r.label) for r in rows)
+        axes_by_frame = {
+            d.label_file.frame_id: evaluate_axes(
+                (r.cell, r.label) for r in rows if r.label_file is d.label_file
+            )
+            for d in data
+        }
         predicted = [*CLASSES, UNKNOWN]
         return EvalResult(
             classes=list(LABEL_CLASSES),
@@ -344,6 +362,8 @@ def build_router(ws: Workspace) -> APIRouter:
             per_frame={
                 fid: [_score(c, ev) for c in LABEL_CLASSES] for fid, ev in per_frame.items()
             },
+            axes=_axis_scores(axes),
+            per_frame_axes={fid: _axis_scores(ev) for fid, ev in axes_by_frame.items()},
             mistakes=[
                 Mistake(
                     label_file=rels[r.label_file.path],

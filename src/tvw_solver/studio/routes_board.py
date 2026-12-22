@@ -16,8 +16,8 @@ from tvw_solver.perception.board_map import (
     conflicting_cells,
     merge_summary,
 )
+from tvw_solver.perception.cell_labels import Tile
 from tvw_solver.perception.cells import (
-    UNKNOWN,
     CellClassifierConfig,
     candidate_cells,
     classify_cells,
@@ -33,6 +33,7 @@ from tvw_solver.studio.models import (
     CellConflicts,
     CellFrame,
     CellView,
+    LabelTile,
     WriteResult,
 )
 from tvw_solver.studio.routes_data import crop_url, load_label_file
@@ -117,7 +118,14 @@ def build_router(ws: Workspace) -> APIRouter:
         with document_errors("edit"):
             for e in req.edits:
                 board = board.edit(
-                    e.u, e.v, cls=e.cls, slope=e.slope, notes=e.notes, validated=e.validated
+                    e.u,
+                    e.v,
+                    terrain=e.terrain,
+                    flags=e.flags,
+                    ignore=e.ignore,
+                    slope=e.slope,
+                    notes=e.notes,
+                    validated=e.validated,
                 )
         return board_view(board)
 
@@ -150,14 +158,14 @@ def build_router(ws: Workspace) -> APIRouter:
         label_files: Annotated[list[str] | None, Query()] = None,
     ) -> CellView:
         cal = ws.calibration(profile)
-        labels: dict[str, str] = {}
+        labels: dict[str, Tile] = {}
         for rel in label_files or []:
             lf, _ = load_label_file(ws, rel)
             if lf.profile != profile:
                 raise StudioError("invalid-document", f"{rel} is a label file of {lf.profile}")
             for c in lf.cells:
                 if (c.u, c.v) == (u, v):
-                    labels[lf.calibration_frame_id] = c.cls
+                    labels[lf.calibration_frame_id] = c.tile
         model = ws.model(None)
         cfg = CellClassifierConfig()
         evidence: list[FrameEvidence] = []
@@ -184,14 +192,14 @@ def build_router(ws: Workspace) -> APIRouter:
             frames=[
                 CellFrame(
                     frame_id=e.frame_id,
-                    label=e.label,
+                    label=None if e.label is None else LabelTile(**e.label.to_dict()),
                     detector=e.detector,
                     confidence=e.confidence,
                     agrees=None if e.label is None or e.detector is None else e.agrees,
                 )
                 for e in evidence
             ],
-            conflicts=list(CellRecord(u, v, UNKNOWN, evidence=tuple(evidence)).conflicts()),
+            conflicts=list(CellRecord(u, v, evidence=tuple(evidence)).conflicts()),
             crop_urls=urls,
         )
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.0](https://github.com/GreenMachine582/train-valley-world-solver/compare/v0.5.0...v0.6.0) (2026-12-23)
+
+
+### Features
+
+* **pipelines:** add grid-lab, the grid detector as one file to experiment on ([bcbc778](https://github.com/GreenMachine582/train-valley-world-solver/commit/bcbc7782ad003ed23e5fd96ba71063041fbb0ed2))
+* **pipelines:** offer the grid and cell detectors as Vision Workbench pipelines ([2325a07](https://github.com/GreenMachine582/train-valley-world-solver/commit/2325a07eaa3a89ad4441831fd19ac67a8f605759))
+* **pipelines:** retry unplaced frames when a tvw-cells session finishes ([35726d8](https://github.com/GreenMachine582/train-valley-world-solver/commit/35726d82ed6eca4aa6c9ed16777e67ccf02e2888))
+
+
+### Bug Fixes
+
+* **pipelines:** make the finish() test hold on Linux and move to workbench v0.7.0 ([6838b4b](https://github.com/GreenMachine582/train-valley-world-solver/commit/6838b4b36d9c4a2aa38e70c0b5f4eecb136e13a6))
+
 ## [0.5.0](https://github.com/GreenMachine582/train-valley-world-solver/compare/v0.4.0...v0.5.0) (2026-12-22)
 
 

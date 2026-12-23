@@ -183,6 +183,7 @@ files inside it. The API is implemented in full (try `http://127.0.0.1:8765/docs
 | [docs/roadmap.md](docs/roadmap.md) | 🗺️ The staged plan, Phases 0 to 6, and their exit criteria |
 | [docs/decisions.md](docs/decisions.md) | 🧭 Architecture decision records |
 | [docs/studio-api.md](docs/studio-api.md) | 🧰 The perception studio's API contract: endpoints, models and errors |
+| [docs/pipelines.md](docs/pipelines.md) | 🔌 The detectors as Vision Workbench pipelines, and how they compare |
 | [experiments/experiment-log.md](experiments/experiment-log.md) | 🧪 Experiments, their setup and the evidence they produced |
 | [config/criteria.example.yaml](config/criteria.example.yaml) | ⚙️ Example solver criteria: hard constraints and optimisation priorities |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 🤝 Branches, commits, PRs and releases |

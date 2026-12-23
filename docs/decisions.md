@@ -180,6 +180,18 @@ escaping it is rejected ([studio-api.md](studio-api.md#conventions)).
 **Consequences:** One more optional stack (about a dozen small pure-Python packages) and a `tvw-studio`
 console script. The studio package holds no perception logic: it reuses `tvw_solver.perception`.
 
+## 🔌 ADR-007 — Vision Workbench pipelines as an optional `vision` extra
+
+**Context:** The owner wants the existing detectors to run in
+[Vision Workbench](https://github.com/GreenMachine582/vision-workbench), one pipeline per feature.
+
+**Decision:** `tvw_solver.pipelines` offers them as `vision.pipelines` entry points that only translate the
+detectors' results ([pipelines.md](pipelines.md)). `vision-workbench[images]`, pinned to the git tag `v0.5.0`, is
+the optional extra `vision` (`dev` includes it, for the tests). The workbench's app extra is not used.
+
+**Consequences:** The solver installs and runs without the workbench. Its contract is at major 0, so moving the pin
+may need changes here. The solver itself still calls the detectors directly.
+
 ## 📝 Future decisions to record
 
 - Input backend (the capture backend is ADR-004).

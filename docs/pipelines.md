@@ -1,7 +1,7 @@
 # 🔌 Vision Workbench pipelines
 
 The solver's detectors are also offered as [Vision Workbench](https://github.com/GreenMachine582/vision-workbench)
-pipelines, built against its `v0.6.0`. The solver itself still calls the detectors directly.
+pipelines, built against its `v0.7.0`. The solver itself still calls the detectors directly.
 
 | Pipeline | Reports | Refuses when | Same as |
 |---|---|---|---|
@@ -52,6 +52,10 @@ writes them:
 
 The script translates one thing: `tvw-detect` names a frame by its file stem and `vision run` by its file name, and
 a registration refusal quotes those names.
+
+These counts are from Windows. The detector's registration differs on Linux: there, EXP-006 gives 11358 cells with 6
+frames refused, with or without the retry pass, where Windows gives 12804 and 4. The pipeline matches `tvw-detect`
+on both.
 
 ## Not covered
 

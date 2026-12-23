@@ -24,7 +24,7 @@ dev = [
   "train-valley-world-solver[vision]",  # the pipeline tests (ADR-007)
 ]
 vision = [  # the Vision Workbench pipelines (docs/pipelines.md, ADR-007); not its app
-  "vision-workbench[images] @ git+https://github.com/GreenMachine582/vision-workbench.git@v0.6.0",
+  "vision-workbench[images] @ git+https://github.com/GreenMachine582/vision-workbench.git@v0.7.0",
 ]
 gui = [
   "fastapi>=0.115",  # the perception studio API (ADR-006)

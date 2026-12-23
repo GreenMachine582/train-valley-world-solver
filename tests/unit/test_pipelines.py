@@ -56,14 +56,16 @@ def test_cells_match_the_detector_over_a_session() -> None:
 
 
 def test_finish_reads_what_the_detectors_retry_reads() -> None:
-    """EXP-006's zoom ladder: some frames can only be placed once later ones are."""
+    """The widest ladder step first, then the closest, which can only be placed once the frames
+    between are (the case of EXP-006's own retry test, which holds on Windows and Linux)."""
     folder = FRAMES.parent / "exp-006"
-    images = {p.stem: load_rgb(p) for p in sorted(folder.glob("*.png"))}
+    names = ("zoom-ladder-020", "zoom-ladder-005", "zoom-ladder-013", "pan-mid-002")
+    images = {name: load_rgb(folder / f"{name}.png") for name in names}
     board = BoardCalibration()
     for name, pixels in images.items():
         board.add_frame(pixels, frame_id=name)
     retried = board.retry_failed(images)
-    assert retried
+    assert [f.frame_id for f in retried] == ["zoom-ladder-005"]
 
     session = cells.pipeline.open()
     first = {name: session.process(Frame(name, pixels)) for name, pixels in images.items()}

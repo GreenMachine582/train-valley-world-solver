@@ -6,16 +6,15 @@ Each folder is one capture session. Four comparisons per folder:
 
 * ``grid``: ``tvw-detect grid <png>`` against ``tvw-grid``.
 * ``frame``: ``tvw-detect cells <png>`` against the pipeline with ``calibration: frame``.
-* ``session``: ``tvw-detect calibrate --no-retry``, then ``cells --calibration``, against the
-  pipeline's default.
-* ``retry``: the same with ``calibrate``'s retry pass, which places earlier frames once later
-  ones are known. A pipeline session cannot do that: ``process`` returns each result at once.
+* ``session``: ``tvw-detect calibrate``, then ``cells --calibration``, against the pipeline's
+  default, which retries unplaced frames in ``finish()``.
+* ``no-retry``: the same with ``calibrate --no-retry``, against ``retry_frames: 0``.
 
 Values are compared exactly, at the precision ``tvw-detect`` writes them (confidence 4 places,
 distance 3, polygons 2). The one translation: ``tvw-detect`` names a frame by its file stem and
 ``vision run`` by its file name, and a registration refusal quotes those names.
 
-Exit codes: 0 ``grid``, ``frame`` and ``session`` agree everywhere, 1 they differ somewhere.
+Exit codes: 0 all four agree everywhere, 1 they differ somewhere.
 """
 
 from __future__ import annotations
@@ -54,10 +53,17 @@ def _cell(label: str, best: str, score: float, distance: float, reason: Any, pol
     )
 
 
-def pipeline_frames(folder: Path, out: Path, calibration: str) -> Frames:
+SETTINGS: dict[str, dict[str, Any]] = {  # the pipeline's settings for each comparison
+    "frame": {"calibration": "frame"},
+    "session": {},
+    "no-retry": {"retry_frames": 0},
+}
+
+
+def pipeline_frames(folder: Path, out: Path, settings: dict[str, Any]) -> Frames:
     out.mkdir(parents=True)
     config = out / "config.json"
-    config.write_text(json.dumps({"calibration": calibration}), encoding="utf-8")
+    config.write_text(json.dumps(settings), encoding="utf-8")
     results = out / "results"
     code, text = _quiet(
         vision_cli.main,
@@ -168,7 +174,7 @@ def detector_frames(folder: Path, out: Path, mode: str) -> Frames:
     if mode == "frame":
         return {p.name: _detect_cells(p, out, None) for p in pngs}
     argv = ["calibrate", *map(str, pngs), "--out", str(out)]
-    if mode == "session":
+    if mode == "no-retry":
         argv.append("--no-retry")
     code, text = _quiet(detect_cli.main, argv)
     if code not in (detect_cli.EXIT_FOUND, detect_cli.EXIT_NOT_FOUND):
@@ -208,8 +214,8 @@ def main(argv: list[str] | None = None) -> int:
         for i, folder in enumerate(args.folders):
             work = Path(tmp) / str(i)
             runs = {
-                calibration: pipeline_frames(folder, work / f"vision-{calibration}", calibration)
-                for calibration in ("frame", "session")
+                mode: pipeline_frames(folder, work / f"vision-{mode}", settings)
+                for mode, settings in SETTINGS.items()
             }
             entry: dict[str, Any] = {"frames": len(runs["frame"])}
             theirs = detector_grids(folder, work / "detect-grid")
@@ -220,17 +226,15 @@ def main(argv: list[str] | None = None) -> int:
                 "differences": diffs,
             }
             agreed = agreed and not diffs
-            for mode in ("frame", "session", "retry"):
+            for mode in SETTINGS:
                 theirs = detector_frames(folder, work / f"detect-{mode}", mode)
-                ours = runs["frame" if mode == "frame" else "session"]
-                diffs = differences(ours, theirs)
+                diffs = differences(runs[mode], theirs)
                 entry[mode] = {
                     "cells": sum(len(f.get("cells", {})) for f in theirs.values()),
                     "refused": sum("refusal" in f for f in theirs.values()),
                     "differences": diffs,
                 }
-                if mode != "retry" and diffs:
-                    agreed = False
+                agreed = agreed and not diffs
             report[folder.name] = entry
             print(folder.name, json.dumps(entry), flush=True)
     if args.json is not None:

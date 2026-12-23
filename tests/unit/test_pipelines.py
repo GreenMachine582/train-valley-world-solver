@@ -55,6 +55,42 @@ def test_cells_match_the_detector_over_a_session() -> None:
     session.close()
 
 
+def test_finish_reads_what_the_detectors_retry_reads() -> None:
+    """The widest ladder step first, then the closest, which can only be placed once the frames
+    between are (the case of EXP-006's own retry test, which holds on Windows and Linux)."""
+    folder = FRAMES.parent / "exp-006"
+    names = ("zoom-ladder-020", "zoom-ladder-005", "zoom-ladder-013", "pan-mid-002")
+    images = {name: load_rgb(folder / f"{name}.png") for name in names}
+    board = BoardCalibration()
+    for name, pixels in images.items():
+        board.add_frame(pixels, frame_id=name)
+    retried = board.retry_failed(images)
+    assert [f.frame_id for f in retried] == ["zoom-ladder-005"]
+
+    session = cells.pipeline.open()
+    first = {name: session.process(Frame(name, pixels)) for name, pixels in images.items()}
+    revised = {r.frame_id: r for r in session.finish()}
+
+    for placed in retried:
+        assert first[placed.frame_id].status == "refused"
+        expected = classify_cells(images[placed.frame_id], placed)
+        assert [o.polygon for o in revised[placed.frame_id].observations] == [
+            o.polygon for o in expected.observations
+        ]
+    for failure in board.failures:
+        final = revised.get(failure.frame_id, first[failure.frame_id])
+        assert final.refusal is not None
+        assert (final.refusal.code, final.refusal.detail) == (failure.reason, failure.detail)
+
+
+def test_no_frames_are_retried_when_none_are_kept() -> None:
+    session = cells.pipeline.open(cells.CellsConfig(retry_frames=0))
+    folder = FRAMES.parent / "exp-006"
+    for path in sorted(folder.glob("*.png")):
+        session.process(Frame(path.stem, load_rgb(path)))
+    assert session.finish() == []
+
+
 def test_the_same_frame_again_gives_the_same_result() -> None:
     session = cells.pipeline.open()
     assert session.process(_frame(NAMES[0])) == session.process(_frame(NAMES[0]))

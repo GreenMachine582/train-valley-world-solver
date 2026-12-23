@@ -808,8 +808,8 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
     { name = "uvicorn", marker = "extra == 'gui'", specifier = ">=0.34" },
-    { name = "vision-workbench", extras = ["images"], marker = "extra == 'dev'", git = "https://github.com/GreenMachine582/vision-workbench.git?rev=v0.5.0" },
-    { name = "vision-workbench", extras = ["images"], marker = "extra == 'vision'", git = "https://github.com/GreenMachine582/vision-workbench.git?rev=v0.5.0" },
+    { name = "vision-workbench", extras = ["images"], marker = "extra == 'dev'", git = "https://github.com/GreenMachine582/vision-workbench.git?rev=v0.7.0" },
+    { name = "vision-workbench", extras = ["images"], marker = "extra == 'vision'", git = "https://github.com/GreenMachine582/vision-workbench.git?rev=v0.7.0" },
 ]
 provides-extras = ["dev", "gui", "vision"]
 
@@ -849,8 +849,8 @@ wheels = [
 
 [[package]]
 name = "vision-workbench"
-version = "0.5.0"
-source = { git = "https://github.com/GreenMachine582/vision-workbench.git?rev=v0.5.0#8edbd8d5f3564903a078a7f2595280a9890d14d1" }
+version = "0.7.0"
+source = { git = "https://github.com/GreenMachine582/vision-workbench.git?rev=v0.7.0#ac3a15b49256a4c1eb676977cc3ce23aa0521096" }
 dependencies = [
     { name = "numpy" },
     { name = "pydantic" },

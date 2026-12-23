@@ -186,7 +186,7 @@ console script. The studio package holds no perception logic: it reuses `tvw_sol
 [Vision Workbench](https://github.com/GreenMachine582/vision-workbench), one pipeline per feature.
 
 **Decision:** `tvw_solver.pipelines` offers them as `vision.pipelines` entry points that only translate the
-detectors' results ([pipelines.md](pipelines.md)). `vision-workbench[images]`, pinned to the git tag `v0.5.0`, is
+detectors' results ([pipelines.md](pipelines.md)). `vision-workbench[images]`, pinned to the git tag `v0.7.0` (`finish()` needs `v0.6.0` or later), is
 the optional extra `vision` (`dev` includes it, for the tests). The workbench's app extra is not used.
 
 **Consequences:** The solver installs and runs without the workbench. Its contract is at major 0, so moving the pin
